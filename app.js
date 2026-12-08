@@ -215,64 +215,112 @@ function render(){
  $("#pageContent").innerHTML=content;
  $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
+function inwardFieldHTML(label,type,extra,name,value=""){
+ const req=extra===true,opts=Array.isArray(extra)?extra:[];
+ const safe=escapeHTML(value??"");
+ let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type}" value="${safe}" ${req?"required":""}>`;
+ return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
+}
+const inwardCommonFields=["Inward Date","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Remarks"];
+const inwardItemFields=schemas.inward.filter(([label])=>!inwardCommonFields.includes(label));
+function renderInwardItem(index,record=null){
+ const vals=record||{};
+ return `<div class="panel inward-material-card" data-material-index="${index}" style="margin-top:14px">
+  <div class="panel-head"><h3>Material ${index+1}</h3>${index?'<button type="button" class="secondary small" data-remove-material>Remove</button>':""}</div>
+  <div class="form-grid">${inwardItemFields.map(([label,type,extra])=>inwardFieldHTML(label,type,extra,`item${index}_${label}`,vals[label]??"")).join("")}</div>
+ </div>`;
+}
+function openInwardForm(record=null){
+ currentKind="inward";editingRecordId=record?.id||null;
+ $("#dialogTitle").textContent=record?"Edit inward & QC record":"New invoice – Inward & QC";
+ const common=record||{};
+ $("#dialogFields").innerHTML=`
+  <div class="panel" style="margin-bottom:12px"><h3>Invoice & inward details</h3><div class="form-grid">${inwardCommonFields.map(label=>{const def=schemas.inward.find(x=>x[0]===label);return inwardFieldHTML(label,def[1],def[2],label,common[label]??(label==="Inward Date"?todayISO():""));}).join("")}</div></div>
+  <div id="inwardMaterials">${renderInwardItem(0,record)}</div>
+  <div class="toolbar"><button type="button" class="secondary" id="addInwardMaterial">＋ Add another material to this invoice</button><span class="muted">Invoice details are entered once; each material gets its own quantity and QC record.</span></div>`;
+ $("#saveRecord").textContent=record?"Update record":"Save invoice & materials";
+ $("#entryDialog").showModal();
+}
 function openForm(kind, record=null){
+ if(kind==="inward"){openInwardForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
- $("#dialogTitle").textContent=record?"Edit material inward":({inward:"New material inward",inspection:"New QC inspection",movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
+ $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
  $("#dialogFields").innerHTML=schema.map(([label,type,extra])=>{
  let req=extra===true, opts=Array.isArray(extra)?extra:[];
- let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type}" ${req?"required":""} ${type==="date"&&label.includes("Date")&&label!=="Expiry Date"?"":""}>`;
+ let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type}" ${req?"required":""}>`;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
  }).join("");
- if(record){
-  for(const [key,value] of Object.entries(record)){
-   if(["Inspection Date","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity","Defect / Hold Reason","Action Taken","QC Photo / Video Drive Link","QC Remark"].includes(key)) continue;
-   const field=$('[name="'+CSS.escape(key)+'"]');
-   if(field)field.value=value??"";
-  }
- } else {
-  if(kind==="inward"){$('[name="Inward Date"]').value=todayISO();}
-  if(kind==="inspection"){$('[name="Inspection Date"]').value=todayISO();}
-  if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
-  if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
- }
+ if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=value??"";}}
+ else if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
+ else if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
 }
+function saveInwardForm(form){
+ if(!form.reportValidity())return;
+ const formData=new FormData(form),common={};
+ for(const label of inwardCommonFields)common[label]=String(formData.get(label)||"").trim();
+ const items=[];
+ for(const [name,value] of formData.entries()){
+  const match=name.match(/^item(\d+)_(.+)$/);
+  if(!match)continue;
+  const idx=Number(match[1]);items[idx]??={};items[idx][match[2]]=String(value??"").trim();
+ }
+ const validItems=items.filter(x=>x&&String(x["Material Name"]||"").trim());
+ if(!validItems.length){alert("Kam se kam ek Material Name bharna zaroori hai.");return;}
+ for(const item of validItems){
+  const stage=String(item["Inspection Stage"]||"").trim();
+  if(stage){
+   const checked=Number(item["Checked Quantity"]||0),accepted=Number(item["Accepted Quantity"]||0),defect=Number(item["Defective Quantity"]||0),hold=Number(item["Hold Quantity"]||0);
+   if(checked<=0){alert("QC stage ke liye Checked Quantity 0 se zyada honi chahiye.");return;}
+   if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
+  }
+ }
+ if(editingRecordId&&validItems.length!==1){alert("Existing record edit karte waqt ek hi material rakhein. Multiple materials ke liye naya invoice entry banayein.");return;}
+ const now=new Date().toISOString();
+ const records=validItems.map(item=>{
+  const id=editingRecordId||uid("INW");
+  const previous=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
+  const record={...(previous||{}),...common,...item,id,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:[...(previous?.inspectionHistory||[])]};
+  const stage=String(item["Inspection Stage"]||"").trim();
+  if(stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":item["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":item["Checked Quantity"]||0,"Accepted Quantity":item["Accepted Quantity"]||0,"Defective Quantity":item["Defective Quantity"]||0,"Hold Quantity":item["Hold Quantity"]||0,"Defect / Hold Reason":item["Defect / Hold Reason"]||"","Action Taken":item["Action Taken"]||"","Photo / Video Drive Link":item["QC Photo / Video Drive Link"]||"","Remark":item["QC Remark"]||"",createdAt:now});
+  return record;
+ });
+ for(const record of records){
+  const duplicate=state.inward.find(x=>x.id!==record.id&&String(x["Vendor Name"]||"").trim().toLowerCase()===common["Vendor Name"].toLowerCase()&&String(x["Invoice Number"]||"").trim().toLowerCase()===common["Invoice Number"].toLowerCase()&&String(x["Material Name"]||"").trim().toLowerCase()===String(record["Material Name"]||"").trim().toLowerCase());
+  if(duplicate){alert("Same Vendor + Invoice + Material record pehle se hai: "+record["Material Name"]);return;}
+ }
+ if(editingRecordId){
+  const i=state.inward.findIndex(x=>x.id===editingRecordId);if(i<0){alert("Record nahi mila. Refresh karke try karein.");return;}
+  state.inward[i]=records[0];log("UPDATED","inward",records[0].id,records[0]["Material Name"]+" "+common["Invoice Number"]);
+ }else{
+  for(const record of records){state.inward.unshift(record);log("CREATED","inward",record.id,record["Material Name"]+" "+common["Invoice Number"]);}
+ }
+ save();for(const record of records)syncSheetRecord(record);
+ editingRecordId=null;$("#entryDialog").close();render();
+}
 function saveForm(e){
- e.preventDefault();const form=$("#entryForm");if(!form.reportValidity())return;
+ e.preventDefault();const form=$("#entryForm");if(currentKind==="inward"){saveInwardForm(form);return;}if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
- const bucket = currentKind;
- const normalized = value => String(value ?? "").trim().toLowerCase();
- const duplicate = (state[bucket] || []).find(existing => {
-  if(existing.id === editingRecordId) return false;
-  if(currentKind === "inward") return normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]) && normalized(existing["Invoice Number"]) === normalized(data["Invoice Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]);
-  if(currentKind === "movement") return data["Challan Number"] && normalized(existing["Challan Number"]) === normalized(data["Challan Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Movement Type"]) === normalized(data["Movement Type"]);
-  if(currentKind === "batches") return normalized(existing["Batch Number"]) === normalized(data["Batch Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]);
+ const bucket=currentKind;
+ const normalized=value=>String(value??"").trim().toLowerCase();
+ const duplicate=(state[bucket]||[]).find(existing=>{
+  if(existing.id===editingRecordId)return false;
+  if(currentKind==="movement")return data["Challan Number"]&&normalized(existing["Challan Number"])===normalized(data["Challan Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Movement Type"])===normalized(data["Movement Type"]);
+  if(currentKind==="batches")return normalized(existing["Batch Number"])===normalized(data["Batch Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Vendor Name"])===normalized(data["Vendor Name"]);
   return false;
  });
- if(duplicate){alert("Possible duplicate record found. Same vendor/invoice/material or reference details already exist. Check the existing register before saving.");return;}
- const stage=String(data["Inspection Stage"]||"").trim();
- let savedRecord = null;
- if(currentKind==="inward" && stage){const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}if(checked<=0){alert("QC stage select kiya hai to Checked Quantity 0 se zyada honi chahiye.");return;}}
+ if(duplicate){alert("Possible duplicate record found. Check the existing register.");return;}
  if(editingRecordId){
-  const index=state[bucket].findIndex(x=>x.id===editingRecordId);
-  if(index<0){alert("Record not found. Refresh the page and try again.");return;}
-  const previous=state[bucket][index];
-  const updated={...previous,...data,updatedAt:new Date().toISOString()};
-  updated.inspectionHistory=[...(previous.inspectionHistory||[])];
-  if(currentKind==="inward" && stage)updated.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
-  state[bucket][index]=updated;
-  savedRecord = updated;
-  log("UPDATED",bucket,updated.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
- } else {
-  const prefix={inward:"INW",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
-  const record={id:uid(prefix),...data,inspectionHistory:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
-  if(currentKind==="inward" && stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
-  state[bucket].unshift(record);
-  savedRecord = record;
-  log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
+  const index=state[bucket].findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh the page and try again.");return;}
+  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};
+  state[bucket][index]=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
+ }else{
+  const prefix={movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
+  const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  state[bucket].unshift(record);log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
- save();if(currentKind==="inward" && savedRecord)syncSheetRecord(savedRecord);editingRecordId=null;$("#entryDialog").close();render();
+ save();editingRecordId=null;$("#entryDialog").close();render();
 }
 function monthOfRecord(bucket,record){
  const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date"}[bucket];
@@ -318,6 +366,9 @@ function exportCsv(selectedKind=null){
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`QC_${selectedKind||"Master_Backup"}_${todayISO()}.csv`;a.click();URL.revokeObjectURL(a.href);
 }
 document.addEventListener("click",e=>{
+ const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
+ const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
+
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
