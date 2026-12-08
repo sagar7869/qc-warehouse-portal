@@ -56,30 +56,50 @@ let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspecti
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const cloudBuckets = ["inward","inspections","movements","issues","batches","activity"];
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
-function sheetRecord(record){
- const latest = (record.inspectionHistory || []).slice(-1)[0] || {};
+function sheetRecord(record,bucket="inward"){
+ const latest=(record.inspectionHistory||[]).slice(-1)[0]||{};
+ const inward=bucket==="inward";
  return {
-  ...record,
-  "Record ID": record.id,
-  "Total Inward Quantity": record["Total Quantity"] ?? "",
-  "Inspection Date": record["Inspection Date"] || latest["Inspection Date"] || "",
-  "Inspection Stage": record["Inspection Stage"] || latest["Inspection Stage"] || "",
-  "Checked Quantity": record["Checked Quantity"] || latest["Checked Quantity"] || "",
-  "Accepted Quantity": record["Accepted Quantity"] || latest["Accepted Quantity"] || "",
-  "Defective Quantity": record["Defective Quantity"] || latest["Defective Quantity"] || "",
-  "Hold Quantity": record["Hold Quantity"] || latest["Hold Quantity"] || "",
-  "Defect / Hold Reason": record["Defect / Hold Reason"] || latest["Defect / Hold Reason"] || "",
-  "Action Taken": record["Action Taken"] || latest["Action Taken"] || "",
-  "Photo / Video Drive Link": record["QC Photo / Video Drive Link"] || record["Invoice / Photo Drive Link"] || latest["Photo / Video Drive Link"] || "",
-  "Remarks": [record["Remarks"], record["QC Remark"], latest["Remark"]].filter(Boolean).join(" | "),
-  "Last Updated": record.updatedAt || new Date().toISOString()
+  "Record ID":record.id,
+  "Record Type":inward?"INWARD":"LOADING / OUTWARD",
+  "Date":inward?record["Inward Date"]:record["Movement Date"],
+  "Movement Type":inward?"Material Inward":record["Movement Type"]||"Loading",
+  "Source Type":inward?(record["Source Type"]||"Vendor / Warehouse"): "Nagpur Warehouse",
+  "Vendor / Sending Company":inward?(record["Vendor Name"]||""): (record["Company"]||""),
+  "Company":record["Company"]||"",
+  "Material Name":record["Material Name"]||"",
+  "Material Category":record["Material Category"]||"",
+  "Quantity":inward?(record["Total Quantity"]??""):(record["Dispatch Quantity"]??""),
+  "Loaded Quantity":record["Loaded Quantity"]??record["Dispatch Quantity"]??"",
+  "Received Quantity":record["Received Quantity"]??"",
+  "Unit":record["Unit"]||"",
+  "From Location":record["From Location"]||"",
+  "To Location":record["To Location"]||"",
+  "Invoice / MTR Number":inward?(record["Invoice Number"]||""):(record["MTR Number"]||record["Challan Number"]||""),
+  "Invoice Date":record["Invoice Date"]||"",
+  "Vehicle Number":record["Vehicle Number"]||"",
+  "Loading Status":record["Loading Status"]||record["Status"]||"",
+  "Batch Number":record["Batch Number"]||"",
+  "Manufacturing Date":record["Manufacturing Date"]||"",
+  "Expiry Date":record["Expiry Date"]||"",
+  "Inspection Date":record["Inspection Date"]||latest["Inspection Date"]||"",
+  "Inspection Stage":record["Inspection Stage"]||latest["Inspection Stage"]||"",
+  "Checked Quantity":record["Checked Quantity"]||latest["Checked Quantity"]||"",
+  "Accepted Quantity":record["Accepted Quantity"]||latest["Accepted Quantity"]||"",
+  "Defective Quantity":record["Defective Quantity"]||latest["Defective Quantity"]||"",
+  "Hold Quantity":record["Hold Quantity"]||latest["Hold Quantity"]||"",
+  "Defect / Hold Reason":record["Defect / Hold Reason"]||latest["Defect / Hold Reason"]||"",
+  "Action Taken":record["Action Taken"]||latest["Action Taken"]||"",
+  "Photo / Document Link":inward?(record["Invoice / Photo Drive Link"]||record["QC Photo / Video Drive Link"]||""):(record["Photo / Challan Drive Link"]||""),
+  "Remarks":[record["Remarks"],record["Remark"],record["QC Remark"],latest["Remark"]].filter(Boolean).join(" | "),
+  "Last Updated":record.updatedAt||new Date().toISOString()
  };
 }
-function syncSheetRecord(record, action="upsert"){
+function syncSheetRecord(record,bucket="inward",action="upsert"){
  if(!record?.id)return;
- const payload = action === "delete" ? {action:"delete",id:record.id} : {action:"upsert",record:sheetRecord(record)};
+ const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
  fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
-  .then(()=>console.info("Google Sheet sync request sent:",record.id,action))
+  .then(()=>console.info("Google Sheet sync request sent:",record.id,bucket,action))
   .catch(error=>console.error("Google Sheet sync request failed:",record.id,error));
 }
 
@@ -121,7 +141,7 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  for (const record of state.inward) syncSheetRecord(record);
+  for (const bucket of ["inward","movements"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
   console.info("QC Portal Firestore sync ready for", user.uid);
 }
 let currentPage = "dashboard";
@@ -130,7 +150,7 @@ let editingRecordId = null;
 const pageNames = {dashboard:"Dashboard",inward:"Daily Inward & QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
 const schemas = {
  inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
- movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Vehicle Number","text"],["Challan Number","text"],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
+ movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Company","text"],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Loaded Quantity","number"],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Invoice Number","text"],["Invoice Date","date"],["MTR Number","text"],["Vehicle Number","text"],["Loading Status","select",["Pending","Loading","Partially Loaded","Loaded","Dispatched","Received","Difference Reported"]],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
 };
@@ -306,6 +326,7 @@ function saveForm(e){
  const data=Object.fromEntries(new FormData(form).entries());
  const bucket=currentKind;
  const normalized=value=>String(value??"").trim().toLowerCase();
+ let savedRecord=null;
  const duplicate=(state[bucket]||[]).find(existing=>{
   if(existing.id===editingRecordId)return false;
   if(currentKind==="movement")return data["Challan Number"]&&normalized(existing["Challan Number"])===normalized(data["Challan Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Movement Type"])===normalized(data["Movement Type"]);
@@ -316,13 +337,13 @@ function saveForm(e){
  if(editingRecordId){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh the page and try again.");return;}
   const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};
-  state[bucket][index]=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
+  state[bucket][index]=updated;savedRecord=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
  }else{
   const prefix={movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
   const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
-  state[bucket].unshift(record);log("CREATED",bucket,record.id,data["Material Name"]||"");
+  state[bucket].unshift(record);savedRecord=record;log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
- save();editingRecordId=null;$("#entryDialog").close();render();
+ save();if(bucket==="movement"&&savedRecord)syncSheetRecord(savedRecord,"movements");editingRecordId=null;$("#entryDialog").close();render();
 }
 function monthOfRecord(bucket,record){
  const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date"}[bucket];
@@ -375,7 +396,7 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward")syncSheetRecord(record,"delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements")syncSheetRecord(record,bucket==="inward"?"inward":"movements","delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
