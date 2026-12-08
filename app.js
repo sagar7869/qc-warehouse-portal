@@ -64,7 +64,7 @@ function sheetRecord(record,bucket="inward"){
   "Record Type":inward?"INWARD":"LOADING / OUTWARD",
   "Date":inward?record["Inward Date"]:record["Movement Date"],
   "Movement Type":inward?"Material Inward":record["Movement Type"]||"Loading",
-  "Source Type":inward?(record["Source Type"]||"Vendor / Warehouse"): "Nagpur Warehouse",
+  "Source Type":inward?(record["Source Type"]||"Vendor"): "Nagpur Warehouse",
   "Vendor / Sending Company":inward?(record["Vendor Name"]||""): (record["Company"]||""),
   "Company":record["Company"]||"",
   "Material Name":record["Material Name"]||"",
@@ -149,7 +149,7 @@ let currentKind = "";
 let editingRecordId = null;
 const pageNames = {dashboard:"Dashboard",inward:"Daily Inward & QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
 const schemas = {
- inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
+ inward:[["Inward Date","date",true],["Source Type","select",["Vendor","Warehouse","Other"]],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
  movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Company","text"],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Loaded Quantity","number"],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Invoice Number","text"],["Invoice Date","date"],["MTR Number","text"],["Vehicle Number","text"],["Loading Status","select",["Pending","Loading","Partially Loaded","Loaded","Dispatched","Received","Difference Reported"]],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
@@ -239,9 +239,10 @@ function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
  const safe=escapeHTML(value??"");
  let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type}" value="${safe}" ${req?"required":""}>`;
- return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
+ const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
+ return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
-const inwardCommonFields=["Inward Date","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Remarks"];
+const inwardCommonFields=["Inward Date","Source Type","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Remarks"];
 const inwardItemFields=schemas.inward.filter(([label])=>!inwardCommonFields.includes(label));
 function renderInwardItem(index,record=null){
  const vals=record?{...record,"Inspection Date":"","Inspection Stage":"","Checked Quantity":"","Accepted Quantity":"","Defective Quantity":"","Hold Quantity":"","Defect / Hold Reason":"","Action Taken":"","QC Photo / Video Drive Link":"","QC Remark":""}:{};
