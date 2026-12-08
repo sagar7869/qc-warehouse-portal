@@ -38,7 +38,7 @@ onAuthStateChanged(auth, async user => {
       render();
     } catch (error) {
       console.error("Firestore connection failed:", error);
-      authMessage.textContent = "Google login successful, but cloud connection failed: " + (error.message || error.code || "Unknown error");
+      alert("Google login successful, but Firestore connection failed: " + (error.message || error.code || "Unknown error")); render();
     }
   } else {
     if (cloudUnsubscribe) cloudUnsubscribe();
@@ -129,7 +129,7 @@ function dashboard(){
  ${stat("Defective quantity",t.defect,"Recorded in QC inspections","red")}
  ${stat("Hold quantity",t.hold,"Awaiting / recorded hold","amber")}
  </div>
- <div class="success-note">Google sign-in active · Firestore cloud sync enabled for your account. Records sync across devices when online.</div>
+ ${cloudReady ? `<div class="success-note">Google sign-in active · Firestore cloud sync enabled for your account. Records sync across devices when online.</div>` : `<div class="notice">Google login active, but Firestore connection is not confirmed. Do not enter production records until cloud sync is working.</div>`}
  <div class="module-grid">
  ${tile("＋","Material Inward","Invoice, vendor, material and batch","inward")}
  ${tile("✓","QC Inspection","Sample, final, pass, defect and hold","inspection")}
