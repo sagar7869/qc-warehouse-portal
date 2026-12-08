@@ -1,48 +1,47 @@
 # QC Warehouse Management Portal
 
-A separate, mobile-friendly PWA starter for single-user warehouse QC tracking.
+A separate, mobile-friendly single-user warehouse QC portal hosted on GitHub Pages.
 
-## Current prototype
-- Dashboard and navigation for inward, QC inspection, movements, issues/returns, batch expiry, reports and activity history.
-- Entry forms with validation for inspected quantity split.
-- Browser-local prototype storage and CSV backup export.
-- Supabase PostgreSQL starter schema at `database/schema.sql`.
-- PWA manifest and service worker.
+## Current implementation
+- Google sign-in through Firebase Authentication.
+- Firestore records stored under `users/{uid}/records/{recordId}`.
+- Live Firestore listener keeps the signed-in user's records in sync across devices.
+- Existing browser-local records are merged into Firestore on first successful cloud connection; record IDs are retained to avoid duplicate uploads.
+- Material inward, QC inspection, movements, issues/returns, batch expiry, reports and activity history.
+- CSV backup export and PWA support.
 
-## Important current limitation
-This first milestone is **not yet a live cloud-connected production portal**. Until Supabase credentials are configured, data is stored only in the current browser on the current device. Do not rely on browser storage as the permanent record. Use CSV backup while testing.
+## Firebase setup
+1. Firebase project: `qc-warehouse-portal`.
+2. Enable Google provider in Firebase Authentication.
+3. Create a Firestore database.
+4. Add the GitHub Pages host domain to Authentication → Settings → Authorized domains.
+5. Publish Firestore rules that restrict access to the single authorized UID.
 
-## Cloud setup (next step)
-1. Create a new Supabase project.
-2. Open SQL Editor and run `database/schema.sql`.
-3. Copy the Project URL and public anon/publishable key into `config.js`.
-4. Implement authenticated data access and row-level security before storing real company records.
-5. Configure automated expiry notifications (30 days and 7 days before expiry) using a scheduled server-side job/Edge Function.
-6. Connect Drive links as references; the app does not upload files to Drive.
+Example single-user rules (replace the UID with the owner's Firebase Authentication UID):
+```text
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == "OWNER_FIREBASE_UID";
+    }
+  }
+}
+```
 
-Never place the Supabase `service_role` key in frontend code. Enable RLS and restrict access to the single owner account before production use.
+The Firebase web configuration in `config.js` is public client configuration. Security is enforced by Firebase Authentication and Firestore Rules. Never put service-account credentials or private keys in frontend files.
 
-## Deploy as a separate GitHub Pages site
-1. Create a new repository named `qc-warehouse-portal`.
-2. Upload the contents of this folder to the repository root.
-3. In repository Settings → Pages, deploy from the `main` branch and `/ (root)`.
-4. Add the resulting site to the phone home screen using the browser's Install app / Add to Home Screen option.
+## Data and backup notes
+- Firestore is the cloud source of truth after the cloud connection succeeds.
+- Browser storage is retained as a local cache/fallback.
+- Keep regular CSV backups while testing.
+- Do not enter live production records until a test record has been saved, the Firestore document is visible in the console, and the same record has loaded on another device.
+- Photos and invoices are stored as Google Drive links; this portal does not upload files to Drive.
 
-## Data model notes
-- One inward header can contain multiple material lines.
-- Inspection rows are separate events (sample/final/re-inspection); do not add the same sample quantity twice to cumulative final totals.
-- Hold clearance is recorded against the original hold record.
-- Movements are distinct from inward transactions.
-- Vendor returns and replacements are separately traceable.
-- Every record should have a stable ID and created/updated timestamps.
-
-## Planned next implementation steps
-- Supabase authentication, RLS policies and live database sync.
-- Transaction-linked forms: select an inward item instead of retyping its material/vendor/invoice.
-- Multiple material lines per invoice.
-- Separate defect rows per defect type and quantity.
-- Hold clearance workflow and self-approval audit history.
-- Duplicate invoice warning and batch uniqueness checks.
-- Batch expiry alerts and notification delivery.
-- Monthly Excel workbook with month tabs, PDF six-month appraisal report.
-- Google Drive link validation and clickable previews.
+## Planned enhancements
+- Inward-linked QC inspection selection and multiple material lines per invoice.
+- More detailed defect rows and hold-clearance workflow.
+- Duplicate invoice and batch checks.
+- 30-day and 7-day expiry alerts.
+- Monthly Excel workbook and six-month PDF appraisal report.
