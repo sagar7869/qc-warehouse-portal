@@ -60,12 +60,10 @@ function sheetRecord(record,bucket="inward"){
  const latest=(record.inspectionHistory||[]).slice(-1)[0]||{};
  const inward=bucket==="inward";
  return {
-  "Record ID":record.id,
-  "Record Type":inward?"INWARD":"LOADING / OUTWARD",
   "Date":inward?record["Inward Date"]:record["Movement Date"],
-  "Movement Type":inward?"Material Inward":record["Movement Type"]||"Loading",
-  "Source Type":inward?(record["Source Type"]||"Vendor"): "Nagpur Warehouse",
-  "Vendor / Sending Company":inward?(record["Vendor Name"]||""): (record["Company"]||""),
+  "Record Type":inward?"INWARD":"LOADING",
+  "Source Type":inward?(record["Source Type"]||"Vendor"):"Nagpur Warehouse",
+  "Vendor / Sending Company":inward?(record["Vendor Name"]||""):"",
   "Company":record["Company"]||"",
   "Material Name":record["Material Name"]||"",
   "Quantity":inward?(record["Total Quantity"]??""):(record["Dispatch Quantity"]??""),
@@ -87,8 +85,9 @@ function sheetRecord(record,bucket="inward"){
   "Manufacturing Date":record["Manufacturing Date"]||"",
   "Expiry Date":record["Expiry Date"]||"",
   "Loading Status":record["Loading Status"]||record["Status"]||"",
-  "Last Updated":record.updatedAt||new Date().toISOString()
- };
+  "Last Updated":record.updatedAt||new Date().toISOString(),
+  "Record ID":record.id
+ };;
 }
 function syncSheetRecord(record,bucket="inward",action="upsert"){
  if(!record?.id)return;
