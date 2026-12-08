@@ -193,12 +193,12 @@ function dashboard(){
 }
 function stat(label,value,note,tone=""){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" ${tone==="red"?'style="color:var(--red)"':tone==="amber"?'style="color:var(--amber)"':""}>${Number(value).toLocaleString("en-IN")}</div><div class="stat-note">${note}</div></div>`;}
 function tile(icon,title,desc,page){return `<button class="module-card" data-goto="${page}"><div class="module-icon">${icon}</div><b>${title}</b><small>${desc}</small></button>`;}
-const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Material Name","Total Quantity","Unit","To Location","Batch Number","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"],movement:["ID","Movement Date","Movement Type","Material Name","From Location","To Location","Dispatch Quantity","Received Quantity","Status"],issues:["ID","Record Date","Material Name","Vendor Name","Category","Quantity","Reason","Return Date","Hold Cleared Date"],batches:["ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Available Quantity","Warehouse Location"],activity:["at","action","kind","recordId","details"]};
+const columns={inward:["ID","Invoice Group ID","Inward Date","Vendor Name","Invoice Number","Material Name","Total Quantity","Unit","To Location","Batch Number","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"],movement:["ID","Movement Date","Movement Type","Material Name","From Location","To Location","Dispatch Quantity","Received Quantity","Status"],issues:["ID","Record Date","Material Name","Vendor Name","Category","Quantity","Reason","Return Date","Hold Cleared Date"],batches:["ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Available Quantity","Warehouse Location"],activity:["at","action","kind","recordId","details"]};
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
  const canEdit = ["inward","movements","issues","batches"].includes(kind);
- return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
+ return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):c==="Invoice Group ID"?escapeHTML(r.invoiceGroupId||"Legacy"):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(date)} · ${expiryLabel(days)}</span>`;}
 function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
@@ -224,7 +224,7 @@ function inwardFieldHTML(label,type,extra,name,value=""){
 const inwardCommonFields=["Inward Date","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Remarks"];
 const inwardItemFields=schemas.inward.filter(([label])=>!inwardCommonFields.includes(label));
 function renderInwardItem(index,record=null){
- const vals=record||{};
+ const vals=record?{...record,"Inspection Date":"","Inspection Stage":"","Checked Quantity":"","Accepted Quantity":"","Defective Quantity":"","Hold Quantity":"","Defect / Hold Reason":"","Action Taken":"","QC Photo / Video Drive Link":"","QC Remark":""}:{};
  return `<div class="panel inward-material-card" data-material-index="${index}" style="margin-top:14px">
   <div class="panel-head"><h3>Material ${index+1}</h3>${index?'<button type="button" class="secondary small" data-remove-material>Remove</button>':""}</div>
   <div class="form-grid">${inwardItemFields.map(([label,type,extra])=>inwardFieldHTML(label,type,extra,`item${index}_${label}`,vals[label]??"")).join("")}</div>
@@ -278,10 +278,12 @@ function saveInwardForm(form){
  }
  if(editingRecordId&&validItems.length!==1){alert("Existing record edit karte waqt ek hi material rakhein. Multiple materials ke liye naya invoice entry banayein.");return;}
  const now=new Date().toISOString();
+ const previousEditing=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
+ const invoiceGroupId=previousEditing?.invoiceGroupId||uid("INV");
  const records=validItems.map(item=>{
   const id=editingRecordId||uid("INW");
   const previous=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
-  const record={...(previous||{}),...common,...item,id,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:[...(previous?.inspectionHistory||[])]};
+  const record={...(previous||{}),...common,...item,id,invoiceGroupId,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:[...(previous?.inspectionHistory||[])]};
   const stage=String(item["Inspection Stage"]||"").trim();
   if(stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":item["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":item["Checked Quantity"]||0,"Accepted Quantity":item["Accepted Quantity"]||0,"Defective Quantity":item["Defective Quantity"]||0,"Hold Quantity":item["Hold Quantity"]||0,"Defect / Hold Reason":item["Defect / Hold Reason"]||"","Action Taken":item["Action Taken"]||"","Photo / Video Drive Link":item["QC Photo / Video Drive Link"]||"","Remark":item["QC Remark"]||"",createdAt:now});
   return record;
