@@ -1,3 +1,42 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { firebaseConfig } from "./config.js";
+
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const googleProvider = new GoogleAuthProvider();
+
+const authScreen = document.getElementById("authScreen");
+const signInButton = document.getElementById("googleSignIn");
+const authMessage = document.getElementById("authMessage");
+
+signInButton?.addEventListener("click", async () => {
+  signInButton.disabled = true;
+  authMessage.textContent = "Opening Google sign-in…";
+  try {
+    await signInWithPopup(auth, googleProvider);
+    authMessage.textContent = "Sign-in successful.";
+  } catch (error) {
+    console.error("Google sign-in failed:", error);
+    authMessage.textContent = error.code === "auth/unauthorized-domain"
+      ? "This website domain is not authorized in Firebase Authentication."
+      : (error.message || "Sign-in failed. Please try again.");
+  } finally {
+    signInButton.disabled = false;
+  }
+});
+
+onAuthStateChanged(auth, user => {
+  if (user) {
+    authScreen.hidden = true;
+    document.querySelector(".app-shell")?.classList.add("authenticated");
+    console.info("QC Portal signed in:", user.uid, user.email);
+  } else {
+    authScreen.hidden = false;
+    document.querySelector(".app-shell")?.classList.remove("authenticated");
+  }
+});
+
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const storeKey = "qc-warehouse-portal-v1";
@@ -28,7 +67,7 @@ function dashboard(){
  ${stat("Defective quantity",t.defect,"Recorded in QC inspections","red")}
  ${stat("Hold quantity",t.hold,"Awaiting / recorded hold","amber")}
  </div>
- <div class="notice">Prototype storage: entries currently save in this browser only. Cloud database, secure login, automated alerts and cross-device sync will be enabled after Supabase project credentials are connected. Export a backup regularly during testing.</div>
+ <div class="notice">Important: Google sign-in is connected, but records are still saved in this browser only. Cloud database sync and secure per-user Firestore rules are the next setup step. Do not enter live production records until cloud sync is tested.</div>
  <div class="module-grid">
  ${tile("＋","Material Inward","Invoice, vendor, material and batch","inward")}
  ${tile("✓","QC Inspection","Sample, final, pass, defect and hold","inspection")}
