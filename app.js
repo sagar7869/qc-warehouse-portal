@@ -68,30 +68,25 @@ function sheetRecord(record,bucket="inward"){
   "Vendor / Sending Company":inward?(record["Vendor Name"]||""): (record["Company"]||""),
   "Company":record["Company"]||"",
   "Material Name":record["Material Name"]||"",
-  "Material Category":record["Material Category"]||"",
   "Quantity":inward?(record["Total Quantity"]??""):(record["Dispatch Quantity"]??""),
-  "Loaded Quantity":record["Loaded Quantity"]??"",
-  "Received Quantity":record["Received Quantity"]??"",
-  "Unit":record["Unit"]||"",
+  "Checked Quantity":inward?(record["Checked Quantity"]??""):"",
+  "Accepted Quantity":inward?(record["Accepted Quantity"]??""):"",
+  "Defective Quantity":inward?(record["Defective Quantity"]??""):"",
+  "Hold Quantity":inward?(record["Hold Quantity"]??""):"",
+  "Defect / Hold Reason":inward?(record["Defect / Hold Reason"]||latest["Defect / Hold Reason"]||""):"",
+  "Action Taken":inward?(record["Action Taken"]||latest["Action Taken"]||""):"",
+  "Remarks":[record["Remarks"],record["Remark"],record["QC Remark"],latest["Remark"]].filter(Boolean).join(" | "),
+  "Inspection Stage":inward?(record["Inspection Stage"]||latest["Inspection Stage"]||""):"",
   "From Location":record["From Location"]||"",
   "To Location":record["To Location"]||"",
   "Invoice / MTR Number":inward?(record["Invoice Number"]||""):(record["MTR Number"]||record["Invoice Number"]||record["Challan Number"]||""),
   "Invoice Date":record["Invoice Date"]||"",
+  "Photo / Document Link":inward?(record["Invoice / Photo Drive Link"]||record["QC Photo / Video Drive Link"]||""):(record["Photo / Challan Drive Link"]||""),
   "Vehicle Number":record["Vehicle Number"]||"",
-  "Loading Status":record["Loading Status"]||record["Status"]||"",
   "Batch Number":record["Batch Number"]||"",
   "Manufacturing Date":record["Manufacturing Date"]||"",
   "Expiry Date":record["Expiry Date"]||"",
-  "Inspection Date":record["Inspection Date"]||latest["Inspection Date"]||"",
-  "Inspection Stage":record["Inspection Stage"]||latest["Inspection Stage"]||"",
-  "Checked Quantity":record["Checked Quantity"]||latest["Checked Quantity"]||"",
-  "Accepted Quantity":record["Accepted Quantity"]||latest["Accepted Quantity"]||"",
-  "Defective Quantity":record["Defective Quantity"]||latest["Defective Quantity"]||"",
-  "Hold Quantity":record["Hold Quantity"]||latest["Hold Quantity"]||"",
-  "Defect / Hold Reason":record["Defect / Hold Reason"]||latest["Defect / Hold Reason"]||"",
-  "Action Taken":record["Action Taken"]||latest["Action Taken"]||"",
-  "Photo / Document Link":inward?(record["Invoice / Photo Drive Link"]||record["QC Photo / Video Drive Link"]||""):(record["Photo / Challan Drive Link"]||""),
-  "Remarks":[record["Remarks"],record["Remark"],record["QC Remark"],latest["Remark"]].filter(Boolean).join(" | "),
+  "Loading Status":record["Loading Status"]||record["Status"]||"",
   "Last Updated":record.updatedAt||new Date().toISOString()
  };
 }
@@ -149,7 +144,7 @@ let currentKind = "";
 let editingRecordId = null;
 const pageNames = {dashboard:"Dashboard",inward:"Daily Inward & QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
 const schemas = {
- inward:[["Inward Date","date",true],["Source Type","select",["Vendor","Warehouse","Other"]],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
+ inward:[["Inward Date","date",true],["Source Type","select",["Vendor","Warehouse","Other"]],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Vehicle Number","text"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["QC Quantity Update Type","select",["Cumulative Total (includes previous inspections)","Additional Quantity (add to previous total)"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
  movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Company","text"],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Loaded Quantity","number"],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Invoice Number","text"],["Invoice Date","date"],["MTR Number","text"],["Vehicle Number","text"],["Loading Status","select",["Pending","Loading","Partially Loaded","Loaded","Dispatched","Received","Difference Reported"]],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
@@ -242,10 +237,10 @@ function inwardFieldHTML(label,type,extra,name,value=""){
  const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
-const inwardCommonFields=["Inward Date","Source Type","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Remarks"];
+const inwardCommonFields=["Inward Date","Source Type","Vendor Name","Company","Invoice Number","Invoice Date","From Location","To Location","Invoice / Photo Drive Link","Vehicle Number","Remarks"];
 const inwardItemFields=schemas.inward.filter(([label])=>!inwardCommonFields.includes(label));
 function renderInwardItem(index,record=null){
- const vals=record?{...record,"Inspection Date":"","Inspection Stage":"","Checked Quantity":"","Accepted Quantity":"","Defective Quantity":"","Hold Quantity":"","Defect / Hold Reason":"","Action Taken":"","QC Photo / Video Drive Link":"","QC Remark":""}:{};
+ const vals=record?{...record,"Inspection Date":"","Inspection Stage":"","QC Quantity Update Type":"Cumulative Total (includes previous inspections)","Checked Quantity":"","Accepted Quantity":"","Defective Quantity":"","Hold Quantity":"","Defect / Hold Reason":"","Action Taken":"","QC Photo / Video Drive Link":"","QC Remark":""}:{"Inspection Date":todayISO(),"QC Quantity Update Type":"Cumulative Total (includes previous inspections)"};
  return `<div class="panel inward-material-card" data-material-index="${index}" style="margin-top:14px">
   <div class="panel-head"><h3>Material ${index+1}</h3>${index?'<button type="button" class="secondary small" data-remove-material>Remove</button>':""}</div>
   <div class="form-grid">${inwardItemFields.map(([label,type,extra])=>inwardFieldHTML(label,type,extra,`item${index}_${label}`,vals[label]??"")).join("")}</div>
@@ -304,9 +299,19 @@ function saveInwardForm(form){
  const records=validItems.map(item=>{
   const id=editingRecordId||uid("INW");
   const previous=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
-  const record={...(previous||{}),...common,...item,id,invoiceGroupId,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:[...(previous?.inspectionHistory||[])]};
+  const history=[...(previous?.inspectionHistory||[])];
+  const record={...(previous||{}),...common,...item,id,invoiceGroupId,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:history};
   const stage=String(item["Inspection Stage"]||"").trim();
-  if(stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":item["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":item["Checked Quantity"]||0,"Accepted Quantity":item["Accepted Quantity"]||0,"Defective Quantity":item["Defective Quantity"]||0,"Hold Quantity":item["Hold Quantity"]||0,"Defect / Hold Reason":item["Defect / Hold Reason"]||"","Action Taken":item["Action Taken"]||"","Photo / Video Drive Link":item["QC Photo / Video Drive Link"]||"","Remark":item["QC Remark"]||"",createdAt:now});
+  if(stage){
+   const mode=item["QC Quantity Update Type"]||"Cumulative Total (includes previous inspections)";
+   const entered={checked:Number(item["Checked Quantity"]||0),accepted:Number(item["Accepted Quantity"]||0),defect:Number(item["Defective Quantity"]||0),hold:Number(item["Hold Quantity"]||0)};
+   const prior=history.length?history[history.length-1]["Cumulative Totals"]||{checked:Number(previous?.["Checked Quantity"]||0),accepted:Number(previous?.["Accepted Quantity"]||0),defect:Number(previous?.["Defective Quantity"]||0),hold:Number(previous?.["Hold Quantity"]||0)}:{checked:0,accepted:0,defect:0,hold:0};
+   const cumulative=mode.startsWith("Additional")?{checked:prior.checked+entered.checked,accepted:prior.accepted+entered.accepted,defect:prior.defect+entered.defect,hold:prior.hold+entered.hold}:entered;
+   if(cumulative.checked>Number(record["Total Quantity"]||0)){alert("Cumulative Checked Quantity inward Total Quantity se zyada nahi ho sakti.");return null;}
+   record["Checked Quantity"]=cumulative.checked;record["Accepted Quantity"]=cumulative.accepted;record["Defective Quantity"]=cumulative.defect;record["Hold Quantity"]=cumulative.hold;
+   record["Inspection Stage"]=stage;record["Defect / Hold Reason"]=item["Defect / Hold Reason"]||"";record["Action Taken"]=item["Action Taken"]||"";record["QC Photo / Video Drive Link"]=item["QC Photo / Video Drive Link"]||"";record["QC Remark"]=item["QC Remark"]||"";
+   history.push({id:uid("QC"),"Inspection Date":item["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Quantity Update Type":mode,"Entered Checked Quantity":entered.checked,"Entered Accepted Quantity":entered.accepted,"Entered Defective Quantity":entered.defect,"Entered Hold Quantity":entered.hold,"Checked Quantity":cumulative.checked,"Accepted Quantity":cumulative.accepted,"Defective Quantity":cumulative.defect,"Hold Quantity":cumulative.hold,"Cumulative Totals":cumulative,"Defect / Hold Reason":item["Defect / Hold Reason"]||"","Action Taken":item["Action Taken"]||"","Photo / Video Drive Link":item["QC Photo / Video Drive Link"]||"","Remark":item["QC Remark"]||"",createdAt:now});
+  } else if(previous){for(const k of ["Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"])record[k]=previous[k]||0;}
   return record;
  });
  for(const record of records){
