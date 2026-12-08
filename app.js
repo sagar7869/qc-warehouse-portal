@@ -290,6 +290,13 @@ function saveInwardForm(form){
    const checked=Number(item["Checked Quantity"]||0),accepted=Number(item["Accepted Quantity"]||0),defect=Number(item["Defective Quantity"]||0),hold=Number(item["Hold Quantity"]||0);
    if(checked<=0){alert("QC stage ke liye Checked Quantity 0 se zyada honi chahiye.");return;}
    if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
+   const priorRecord=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
+   const oldHistory=priorRecord?.inspectionHistory||[];
+   const oldTotals=oldHistory.length?(oldHistory[oldHistory.length-1]["Cumulative Totals"]||{checked:Number(priorRecord["Checked Quantity"]||0)}):{checked:Number(priorRecord?.["Checked Quantity"]||0)};
+   const mode=item["QC Quantity Update Type"]||"Cumulative Total (includes previous inspections)";
+   const projected=mode.startsWith("Additional")?oldTotals.checked+checked:checked;
+   const received=Number(priorRecord?.["Total Quantity"]||common["Total Quantity"]||0);
+   if(received&&projected>received){alert("Cumulative Checked Quantity inward Total Quantity se zyada nahi ho sakti.");return;}
   }
  }
  if(editingRecordId&&validItems.length!==1){alert("Existing record edit karte waqt ek hi material rakhein. Multiple materials ke liye naya invoice entry banayein.");return;}
