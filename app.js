@@ -194,6 +194,16 @@ function saveForm(e){
  e.preventDefault();const form=$("#entryForm");if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
  const bucket = currentKind === "inspection" ? "inspections" : currentKind;
+ const normalized = value => String(value ?? "").trim().toLowerCase();
+ const duplicate = (state[bucket] || []).find(existing => {
+  if(existing.id === editingRecordId) return false;
+  if(currentKind === "inward") return normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]) && normalized(existing["Invoice Number"]) === normalized(data["Invoice Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]);
+  if(currentKind === "inspection") return normalized(existing["Inward Item ID"]) === normalized(data["Inward Item ID"]) && normalized(existing["Inspection Stage"]) === normalized(data["Inspection Stage"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]);
+  if(currentKind === "movement") return data["Challan Number"] && normalized(existing["Challan Number"]) === normalized(data["Challan Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Movement Type"]) === normalized(data["Movement Type"]);
+  if(currentKind === "batches") return normalized(existing["Batch Number"]) === normalized(data["Batch Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]);
+  return false;
+ });
+ if(duplicate){alert("Possible duplicate record found. Same vendor/invoice/material or reference details already exist. Check the existing register before saving.");return;}
  if(currentKind==="inspection"){
   const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);
   if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
