@@ -98,10 +98,9 @@ async function initializeCloud(user){
 let currentPage = "dashboard";
 let currentKind = "";
 let editingRecordId = null;
-const pageNames = {dashboard:"Dashboard",inward:"Material Inward",inspection:"QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
+const pageNames = {dashboard:"Dashboard",inward:"Daily Inward & QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
 const schemas = {
- inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"]],
- inspection:[["Inspection Date","date",true],["Inward Item ID","text",true],["Material Name","text",true],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number",true],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
+ inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"],["Inspection Date","date"],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number"],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["QC Photo / Video Drive Link","url"],["QC Remark","textarea"]],
  movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Vehicle Number","text"],["Challan Number","text"],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
@@ -120,7 +119,8 @@ function log(action,kind,id,details){state.activity.unshift({id:crypto.randomUUI
 function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,6).toUpperCase();}
 function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function allRecords(){return [...state.inward,...state.inspections,...state.movements,...state.issues,...state.batches];}
-function totals(){return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:state.inspections.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:state.inspections.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:state.inspections.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
+function inspectionRows(){return [...state.inward.flatMap(r=>(r.inspectionHistory||[])),...(state.inspections||[])];}
+function totals(){const q=inspectionRows();return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:q.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:q.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:q.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
 function daysUntilExpiry(date){
  if(!date)return null;
  const parts=String(date).split("-").map(Number);
@@ -152,8 +152,7 @@ function dashboard(){
  </div>
  ${cloudReady ? `<div class="success-note">Google sign-in active · Firestore cloud sync enabled for your account. Records sync across devices when online.</div>` : `<div class="notice">Google login active, but Firestore connection is not confirmed. Do not enter production records until cloud sync is working.</div>`}
  <div class="module-grid">
- ${tile("＋","Material Inward","Invoice, vendor, material and batch","inward")}
- ${tile("✓","QC Inspection","Sample, final, pass, defect and hold","inspection")}
+ ${tile("＋","Daily Inward & QC Inspection","Invoice, material receipt and QC in one record","inward")}
  ${tile("⇄","Material Movement","MTR, Midmile and WH-to-WH","movement")}
  ${tile("⚑","Reject / Hold / Return","Damage, expiry, returns and approvals","issues")}
  ${tile("◷","Batch & Expiry","MFG, expiry and 30-day watchlist","batches")}
@@ -165,11 +164,11 @@ function dashboard(){
 }
 function stat(label,value,note,tone=""){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" ${tone==="red"?'style="color:var(--red)"':tone==="amber"?'style="color:var(--amber)"':""}>${Number(value).toLocaleString("en-IN")}</div><div class="stat-note">${note}</div></div>`;}
 function tile(icon,title,desc,page){return `<button class="module-card" data-goto="${page}"><div class="module-icon">${icon}</div><b>${title}</b><small>${desc}</small></button>`;}
-const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Material Name","Total Quantity","Unit","To Location","Batch Number"],inspection:["ID","Inspection Date","Inward Item ID","Material Name","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"],movement:["ID","Movement Date","Movement Type","Material Name","From Location","To Location","Dispatch Quantity","Received Quantity","Status"],issues:["ID","Record Date","Material Name","Vendor Name","Category","Quantity","Reason","Return Date","Hold Cleared Date"],batches:["ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Available Quantity","Warehouse Location"],activity:["at","action","kind","recordId","details"]};
+const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Material Name","Total Quantity","Unit","To Location","Batch Number","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"],movement:["ID","Movement Date","Movement Type","Material Name","From Location","To Location","Dispatch Quantity","Received Quantity","Status"],issues:["ID","Record Date","Material Name","Vendor Name","Category","Quantity","Reason","Return Date","Hold Cleared Date"],batches:["ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Available Quantity","Warehouse Location"],activity:["at","action","kind","recordId","details"]};
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
- const canEdit = ["inward","inspections","movements","issues","batches"].includes(kind);
+ const canEdit = ["inward","movements","issues","batches"].includes(kind);
  return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(date)} · ${expiryLabel(days)}</span>`;}
@@ -179,8 +178,7 @@ function activity(){return section("activity","Activity history","Record creatio
 function render(){
  $("#pageTitle").textContent=pageNames[currentPage];
  const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
- inward:()=>section("inward","Material inward","Record invoice, vendor, receipt location, quantities, photos and batch details."),
- inspection:()=>section("inspections","QC inspection","Record sample, final and re-inspection quantities without overwriting earlier inspection stages."),
+ inward:()=>section("inward","Daily Inward & QC Inspection","Enter invoice, vendor, each material, received quantity and its QC inspection together. Sample, final and re-inspection history stays linked to the same material record."),
  movement:()=>section("movements","Material movement","Track MTR, Midmile and warehouse-to-warehouse transfers."),
  issues:()=>section("issues","Reject / hold / return","Track QC rejection, damage, expiry, hold clearance, return and approval details."),
  batches:()=>section("batches","Batch & expiry","Track batch number, manufacturing date, expiry date and available quantity.")
@@ -198,6 +196,7 @@ function openForm(kind, record=null){
  }).join("");
  if(record){
   for(const [key,value] of Object.entries(record)){
+   if(["Inspection Date","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity","Defect / Hold Reason","Action Taken","QC Photo / Video Drive Link","QC Remark"].includes(key)) continue;
    const field=$('[name="'+CSS.escape(key)+'"]');
    if(field)field.value=value??"";
   }
@@ -213,31 +212,31 @@ function openForm(kind, record=null){
 function saveForm(e){
  e.preventDefault();const form=$("#entryForm");if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
- const bucket = currentKind === "inspection" ? "inspections" : currentKind;
+ const bucket = currentKind;
  const normalized = value => String(value ?? "").trim().toLowerCase();
  const duplicate = (state[bucket] || []).find(existing => {
   if(existing.id === editingRecordId) return false;
   if(currentKind === "inward") return normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]) && normalized(existing["Invoice Number"]) === normalized(data["Invoice Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]);
-  if(currentKind === "inspection") return normalized(existing["Inward Item ID"]) === normalized(data["Inward Item ID"]) && normalized(existing["Inspection Stage"]) === normalized(data["Inspection Stage"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]);
   if(currentKind === "movement") return data["Challan Number"] && normalized(existing["Challan Number"]) === normalized(data["Challan Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Movement Type"]) === normalized(data["Movement Type"]);
   if(currentKind === "batches") return normalized(existing["Batch Number"]) === normalized(data["Batch Number"]) && normalized(existing["Material Name"]) === normalized(data["Material Name"]) && normalized(existing["Vendor Name"]) === normalized(data["Vendor Name"]);
   return false;
  });
  if(duplicate){alert("Possible duplicate record found. Same vendor/invoice/material or reference details already exist. Check the existing register before saving.");return;}
- if(currentKind==="inspection"){
-  const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);
-  if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
- }
+ const stage=String(data["Inspection Stage"]||"").trim();
+ if(currentKind==="inward" && stage){const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}if(checked<=0){alert("QC stage select kiya hai to Checked Quantity 0 se zyada honi chahiye.");return;}}
  if(editingRecordId){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);
   if(index<0){alert("Record not found. Refresh the page and try again.");return;}
   const previous=state[bucket][index];
   const updated={...previous,...data,updatedAt:new Date().toISOString()};
+  updated.inspectionHistory=[...(previous.inspectionHistory||[])];
+  if(currentKind==="inward" && stage)updated.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
   state[bucket][index]=updated;
   log("UPDATED",bucket,updated.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
  } else {
-  const prefix={inward:"INW",inspection:"QC",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
-  const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const prefix={inward:"INW",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
+  const record={id:uid(prefix),...data,inspectionHistory:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  if(currentKind==="inward" && stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
   state[bucket].unshift(record);
   log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
  }
@@ -252,15 +251,16 @@ function exportMonthlyExcel(){
  const month=$("#reportMonth")?.value;
  if(!month){alert("Please select report month.");return;}
  if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
- const kinds=["inward","inspections","movements","issues","batches","activity"];
- const labels={inward:"Material Inward",inspections:"QC Inspection",movements:"Material Movement",issues:"Reject Hold Return",batches:"Batch Expiry",activity:"Activity Log"};
+ const kinds=["inward","movements","issues","batches","activity"];
+ const labels={inward:"Daily Inward & QC",movements:"Material Movement",issues:"Reject Hold Return",batches:"Batch Expiry",activity:"Activity Log"};
  const filtered=Object.fromEntries(kinds.map(k=>[k,(state[k]||[]).filter(r=>monthOfRecord(k,r)===month)]));
  const wb=XLSX.utils.book_new();
+ const combinedQC=filtered.inward.flatMap(r=>(r.inspectionHistory||[]).filter(h=>String(h["Inspection Date"]||"").slice(0,7)===month));
  const summary=[
   ["QC WAREHOUSE PORTAL - MONTHLY REPORT"],["Report Month",month],["Generated On",new Date().toLocaleString("en-IN")],[],
   ["Register","Records","Quantity Total"],
   ["Material Inward",filtered.inward.length,filtered.inward.reduce((n,r)=>n+Number(r["Total Quantity"]||0),0)],
-  ["QC Inspection",filtered.inspections.length,filtered.inspections.reduce((n,r)=>n+Number(r["Checked Quantity"]||0),0)],
+  ["QC Inspection Stages",combinedQC.length,combinedQC.reduce((n,r)=>n+Number(r["Checked Quantity"]||0),0)],
   ["Material Movement",filtered.movements.length,filtered.movements.reduce((n,r)=>n+Number(r["Dispatch Quantity"]||0),0)],
   ["Reject / Hold / Return",filtered.issues.length,filtered.issues.reduce((n,r)=>n+Number(r["Quantity"]||0),0)],
   ["Batch & Expiry",filtered.batches.length,filtered.batches.reduce((n,r)=>n+Number(r["Available Quantity"]||0),0)],
@@ -277,7 +277,7 @@ function exportMonthlyExcel(){
  XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
 }
 function exportCsv(selectedKind=null){
- const kinds=selectedKind?[selectedKind]:["inward","inspections","movements","issues","batches","activity"];
+ const kinds=selectedKind?[selectedKind]:["inward","movements","issues","batches","activity"];
  const rows=[];
  for(const k of kinds){for(const r of state[k])rows.push({Register:k,...r});}
  if(!rows.length){alert("No data to export yet.");return;}
@@ -289,7 +289,7 @@ document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
- const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",inspections:"inspection",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
+ const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
  const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
