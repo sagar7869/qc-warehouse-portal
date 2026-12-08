@@ -1,9 +1,11 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { getFirestore, collection, doc, getDocs, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
 const googleProvider = new GoogleAuthProvider();
 
 const authScreen = document.getElementById("authScreen");
@@ -26,12 +28,21 @@ signInButton?.addEventListener("click", async () => {
   }
 });
 
-onAuthStateChanged(auth, user => {
+onAuthStateChanged(auth, async user => {
   if (user) {
     authScreen.hidden = true;
     document.querySelector(".app-shell")?.classList.add("authenticated");
     console.info("QC Portal signed in:", user.uid, user.email);
+    try {
+      await initializeCloud(user);
+      render();
+    } catch (error) {
+      console.error("Firestore connection failed:", error);
+      authMessage.textContent = "Google login successful, but cloud connection failed: " + (error.message || error.code || "Unknown error");
+    }
   } else {
+    if (cloudUnsubscribe) cloudUnsubscribe();
+    cloudUnsubscribe = null; cloudUser = null; cloudReady = false;
     authScreen.hidden = false;
     document.querySelector(".app-shell")?.classList.remove("authenticated");
   }
@@ -42,6 +53,48 @@ const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const storeKey = "qc-warehouse-portal-v1";
 const todayISO = () => new Date().toISOString().slice(0,10);
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"activity":[]}');
+let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
+const cloudBuckets = ["inward","inspections","movements","issues","batches","activity"];
+function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
+async function initializeCloud(user){
+  cloudUser = user; cloudReady = false;
+  if (cloudUnsubscribe) cloudUnsubscribe();
+  const localState = state;
+  const snapshot = await getDocs(userRecordsRef());
+  const merged = Object.fromEntries(cloudBuckets.map(bucket => [bucket, []]));
+  const cloudIds = new Set();
+  snapshot.forEach(item => {
+    const value = item.data();
+    if (cloudBuckets.includes(value.bucket) && value.record) {
+      merged[value.bucket].push(value.record);
+      cloudIds.add(item.id);
+    }
+  });
+  const uploads = [];
+  for (const bucket of cloudBuckets){
+    for (const record of (localState[bucket] || [])){
+      if (!cloudIds.has(record.id)){
+        merged[bucket].push(record);
+        uploads.push(setDoc(doc(userRecordsRef(), record.id), {bucket, record}));
+      }
+    }
+  }
+  await Promise.all(uploads);
+  state = merged;
+  localStorage.setItem(storeKey, JSON.stringify(state));
+  cloudReady = true;
+  cloudUnsubscribe = onSnapshot(userRecordsRef(), snap => {
+    const latest = Object.fromEntries(cloudBuckets.map(bucket => [bucket, []]));
+    snap.forEach(item => {
+      const value = item.data();
+      if (cloudBuckets.includes(value.bucket) && value.record) latest[value.bucket].push(value.record);
+    });
+    state = latest;
+    localStorage.setItem(storeKey, JSON.stringify(state));
+    if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
+  }, error => console.error("Firestore live sync error:", error));
+  console.info("QC Portal Firestore sync ready for", user.uid);
+}
 let currentPage = "dashboard";
 let currentKind = "";
 const pageNames = {dashboard:"Dashboard",inward:"Material Inward",inspection:"QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
@@ -52,7 +105,16 @@ const schemas = {
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
 };
-function save(){localStorage.setItem(storeKey,JSON.stringify(state));}
+function save(){
+ localStorage.setItem(storeKey,JSON.stringify(state));
+ if(cloudUser && cloudReady){
+  const writes=[];
+  for(const bucket of cloudBuckets){
+   for(const record of (state[bucket]||[])) writes.push(setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
+  }
+  Promise.all(writes).catch(error=>{console.error("Firestore save failed:",error);alert("Record browser mein save hua, lekin Firebase sync fail hua. Internet aur Firestore Rules check karein.");});
+ }
+}
 function log(action,kind,id,details){state.activity.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),action,kind,recordId:id,details});}
 function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,6).toUpperCase();}
 function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -67,7 +129,7 @@ function dashboard(){
  ${stat("Defective quantity",t.defect,"Recorded in QC inspections","red")}
  ${stat("Hold quantity",t.hold,"Awaiting / recorded hold","amber")}
  </div>
- <div class="notice">Important: Google sign-in is connected, but records are still saved in this browser only. Cloud database sync and secure per-user Firestore rules are the next setup step. Do not enter live production records until cloud sync is tested.</div>
+ <div class="success-note">Google sign-in active · Firestore cloud sync enabled for your account. Records sync across devices when online.</div>
  <div class="module-grid">
  ${tile("＋","Material Inward","Invoice, vendor, material and batch","inward")}
  ${tile("✓","QC Inspection","Sample, final, pass, defect and hold","inspection")}
