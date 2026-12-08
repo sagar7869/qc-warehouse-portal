@@ -174,7 +174,7 @@ function tableFor(kind,rows){
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(date)} · ${expiryLabel(days)}</span>`;}
 function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
-function reports(){const t=totals();return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Live summaries from the records entered in this portal.</div></div><button class="primary" id="exportCsv">↓ Export all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">Date-range PDF / Excel report generation and automatic month tabs are part of the next implementation step. Current CSV export is a data backup, not the final appraisal workbook.</p></div>`;}
+function reports(){const t=totals();const month=todayISO().slice(0,7);return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Month-wise Excel workbook with separate register tabs.</div></div><button class="secondary" id="exportCsv">↓ Backup all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Monthly Excel report</h3><p class="muted">Select a month. The workbook will contain a summary and separate sheets for inward, QC, movement, issues, batches and activity.</p><div class="toolbar"><label for="reportMonth">Report month</label><input id="reportMonth" type="month" value="${month}"><button class="primary" id="exportMonthlyExcel">↓ Download monthly Excel</button></div><p class="muted" id="reportHint">Only records dated in the selected month will be included.</p></div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">The monthly workbook is a month-filtered operational report. Six-month appraisal analysis will be added separately.</p></div>`;}
 function activity(){return section("activity","Activity history","Record creation and update timestamps. This first prototype logs newly created records.");}
 function render(){
  $("#pageTitle").textContent=pageNames[currentPage];
@@ -243,6 +243,39 @@ function saveForm(e){
  }
  save();editingRecordId=null;$("#entryDialog").close();render();
 }
+function monthOfRecord(bucket,record){
+ const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date"}[bucket];
+ const date=field?(record[field]||(bucket==="batches"?record["Expiry Date"]:"")):record.at;
+ return String(date||"").slice(0,7);
+}
+function exportMonthlyExcel(){
+ const month=$("#reportMonth")?.value;
+ if(!month){alert("Please select report month.");return;}
+ if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
+ const kinds=["inward","inspections","movements","issues","batches","activity"];
+ const labels={inward:"Material Inward",inspections:"QC Inspection",movements:"Material Movement",issues:"Reject Hold Return",batches:"Batch Expiry",activity:"Activity Log"};
+ const filtered=Object.fromEntries(kinds.map(k=>[k,(state[k]||[]).filter(r=>monthOfRecord(k,r)===month)]));
+ const wb=XLSX.utils.book_new();
+ const summary=[
+  ["QC WAREHOUSE PORTAL - MONTHLY REPORT"],["Report Month",month],["Generated On",new Date().toLocaleString("en-IN")],[],
+  ["Register","Records","Quantity Total"],
+  ["Material Inward",filtered.inward.length,filtered.inward.reduce((n,r)=>n+Number(r["Total Quantity"]||0),0)],
+  ["QC Inspection",filtered.inspections.length,filtered.inspections.reduce((n,r)=>n+Number(r["Checked Quantity"]||0),0)],
+  ["Material Movement",filtered.movements.length,filtered.movements.reduce((n,r)=>n+Number(r["Dispatch Quantity"]||0),0)],
+  ["Reject / Hold / Return",filtered.issues.length,filtered.issues.reduce((n,r)=>n+Number(r["Quantity"]||0),0)],
+  ["Batch & Expiry",filtered.batches.length,filtered.batches.reduce((n,r)=>n+Number(r["Available Quantity"]||0),0)],
+  ["Activity Log",filtered.activity.length,""]
+ ];
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(summary),"Summary");
+ for(const k of kinds){
+  const rows=filtered[k];
+  const data=rows.length?rows.map(r=>({...r})): [{Note:"No records for selected month"}];
+  const ws=XLSX.utils.json_to_sheet(data);
+  ws["!cols"]=Object.keys(data[0]).map(key=>({wch:Math.min(Math.max(key.length+4,14),32)}));
+  XLSX.utils.book_append_sheet(wb,ws,labels[k].slice(0,31));
+ }
+ XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
+}
 function exportCsv(selectedKind=null){
  const kinds=selectedKind?[selectedKind]:["inward","inspections","movements","issues","batches","activity"];
  const rows=[];
@@ -260,6 +293,7 @@ document.addEventListener("click",e=>{
  const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
+ if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
 });
 $("#pageContent").addEventListener("input",e=>{if(e.target.id!=="filterTable")return;const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});});
 $("#entryForm").addEventListener("submit",saveForm);
