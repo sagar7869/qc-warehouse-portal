@@ -335,6 +335,7 @@ function saveInwardForm(form){
  editingRecordId=null;$("#entryDialog").close();render();
 }
 function saveForm(e){
+ if(e.submitter?.value==="cancel"){e.preventDefault();$("#entryDialog").close();editingRecordId=null;return;}
  e.preventDefault();const form=$("#entryForm");if(currentKind==="inward"){saveInwardForm(form);return;}if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
  const bucket=currentKind;
