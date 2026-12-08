@@ -55,6 +55,34 @@ const todayISO = () => new Date().toISOString().slice(0,10);
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"activity":[]}');
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const cloudBuckets = ["inward","inspections","movements","issues","batches","activity"];
+const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
+function sheetRecord(record){
+ const latest = (record.inspectionHistory || []).slice(-1)[0] || {};
+ return {
+  ...record,
+  "Record ID": record.id,
+  "Total Inward Quantity": record["Total Quantity"] ?? "",
+  "Inspection Date": record["Inspection Date"] || latest["Inspection Date"] || "",
+  "Inspection Stage": record["Inspection Stage"] || latest["Inspection Stage"] || "",
+  "Checked Quantity": record["Checked Quantity"] || latest["Checked Quantity"] || "",
+  "Accepted Quantity": record["Accepted Quantity"] || latest["Accepted Quantity"] || "",
+  "Defective Quantity": record["Defective Quantity"] || latest["Defective Quantity"] || "",
+  "Hold Quantity": record["Hold Quantity"] || latest["Hold Quantity"] || "",
+  "Defect / Hold Reason": record["Defect / Hold Reason"] || latest["Defect / Hold Reason"] || "",
+  "Action Taken": record["Action Taken"] || latest["Action Taken"] || "",
+  "Photo / Video Drive Link": record["QC Photo / Video Drive Link"] || record["Invoice / Photo Drive Link"] || latest["Photo / Video Drive Link"] || "",
+  "Remarks": [record["Remarks"], record["QC Remark"], latest["Remark"]].filter(Boolean).join(" | "),
+  "Last Updated": record.updatedAt || new Date().toISOString()
+ };
+}
+function syncSheetRecord(record, action="upsert"){
+ if(!record?.id)return;
+ const payload = action === "delete" ? {action:"delete",id:record.id} : {action:"upsert",record:sheetRecord(record)};
+ fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
+  .then(()=>console.info("Google Sheet sync request sent:",record.id,action))
+  .catch(error=>console.error("Google Sheet sync request failed:",record.id,error));
+}
+
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
   cloudUser = user; cloudReady = false;
@@ -93,6 +121,7 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
+  for (const record of state.inward) syncSheetRecord(record);
   console.info("QC Portal Firestore sync ready for", user.uid);
 }
 let currentPage = "dashboard";
@@ -223,6 +252,7 @@ function saveForm(e){
  });
  if(duplicate){alert("Possible duplicate record found. Same vendor/invoice/material or reference details already exist. Check the existing register before saving.");return;}
  const stage=String(data["Inspection Stage"]||"").trim();
+ let savedRecord = null;
  if(currentKind==="inward" && stage){const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}if(checked<=0){alert("QC stage select kiya hai to Checked Quantity 0 se zyada honi chahiye.");return;}}
  if(editingRecordId){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);
@@ -232,15 +262,17 @@ function saveForm(e){
   updated.inspectionHistory=[...(previous.inspectionHistory||[])];
   if(currentKind==="inward" && stage)updated.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
   state[bucket][index]=updated;
+  savedRecord = updated;
   log("UPDATED",bucket,updated.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
  } else {
   const prefix={inward:"INW",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
   const record={id:uid(prefix),...data,inspectionHistory:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   if(currentKind==="inward" && stage)record.inspectionHistory.push({id:uid("QC"),"Inspection Date":data["Inspection Date"]||todayISO(),"Inspection Stage":stage,"Checked Quantity":data["Checked Quantity"]||0,"Accepted Quantity":data["Accepted Quantity"]||0,"Defective Quantity":data["Defective Quantity"]||0,"Hold Quantity":data["Hold Quantity"]||0,"Defect / Hold Reason":data["Defect / Hold Reason"]||"","Action Taken":data["Action Taken"]||"","Photo / Video Drive Link":data["QC Photo / Video Drive Link"]||"","Remark":data["QC Remark"]||"",createdAt:new Date().toISOString()});
   state[bucket].unshift(record);
+  savedRecord = record;
   log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
  }
- save();editingRecordId=null;$("#entryDialog").close();render();
+ save();if(currentKind==="inward" && savedRecord)syncSheetRecord(savedRecord);editingRecordId=null;$("#entryDialog").close();render();
 }
 function monthOfRecord(bucket,record){
  const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date"}[bucket];
@@ -290,7 +322,7 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward")syncSheetRecord(record,"delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
