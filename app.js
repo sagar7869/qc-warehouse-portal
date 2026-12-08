@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { getFirestore, collection, doc, getDocs, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDocs, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
@@ -237,7 +237,7 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",inspections:"inspection",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  if(e.target.id==="exportCsv")exportCsv();
 });
 $("#entryForm").addEventListener("submit",saveForm);
