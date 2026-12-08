@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <meta name="description" content="QC and Warehouse Material Management Portal">
+  <title>QC Warehouse Portal</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><div class="brand-mark">QC</div><div><b>Warehouse QC</b><small>Management Portal</small></div></div>
+      <nav id="nav">
+        <button class="nav-link active" data-page="dashboard">▦ <span>Dashboard</span></button>
+        <button class="nav-link" data-page="inward">＋ <span>Material Inward</span></button>
+        <button class="nav-link" data-page="inspection">✓ <span>QC Inspection</span></button>
+        <button class="nav-link" data-page="movement">⇄ <span>Material Movement</span></button>
+        <button class="nav-link" data-page="issues">⚑ <span>Reject / Hold / Return</span></button>
+        <button class="nav-link" data-page="batches">◷ <span>Batch & Expiry</span></button>
+        <button class="nav-link" data-page="reports">▤ <span>Reports & Appraisal</span></button>
+        <button class="nav-link" data-page="activity">↺ <span>Activity Log</span></button>
+      </nav>
+      <div class="sidebar-foot"><span class="status-dot"></span> Personal workspace <small>Cloud connection setup pending</small></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu" aria-label="Open menu">☰</button>
+        <div><div class="eyebrow">NAGPUR WAREHOUSE</div><h1 id="pageTitle">Dashboard</h1></div>
+        <div class="top-actions"><span class="today" id="today"></span><button class="primary small" data-goto="inward">＋ New inward</button></div>
+      </header>
+      <section id="pageContent" class="content"></section>
+      <footer>QC Warehouse Portal · Single-user workspace · All quantities are recorded with their unit.</footer>
+    </main>
+  </div>
+  <dialog id="entryDialog">
+    <form method="dialog" id="entryForm">
+      <div class="dialog-head"><div><div class="eyebrow">NEW RECORD</div><h2 id="dialogTitle">Add record</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+      <div id="dialogFields" class="form-grid"></div>
+      <div class="dialog-actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="saveRecord" value="default">Save record</button></div>
+    </form>
+  </dialog>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

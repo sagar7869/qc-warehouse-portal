@@ -1,0 +1,113 @@
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const storeKey = "qc-warehouse-portal-v1";
+const todayISO = () => new Date().toISOString().slice(0,10);
+let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"activity":[]}');
+let currentPage = "dashboard";
+let currentKind = "";
+const pageNames = {dashboard:"Dashboard",inward:"Material Inward",inspection:"QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
+const schemas = {
+ inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"]],
+ inspection:[["Inspection Date","date",true],["Inward Item ID","text",true],["Material Name","text",true],["Inspection Stage","select",["Sample","Final","Re-inspection","Additional"]],["Checked Quantity","number",true],["Accepted Quantity","number"],["Defective Quantity","number"],["Hold Quantity","number"],["Defect / Hold Reason","textarea"],["Action Taken","textarea"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
+ movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Vehicle Number","text"],["Challan Number","text"],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
+ issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
+ batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]]
+};
+function save(){localStorage.setItem(storeKey,JSON.stringify(state));}
+function log(action,kind,id,details){state.activity.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),action,kind,recordId:id,details});}
+function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,6).toUpperCase();}
+function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function allRecords(){return [...state.inward,...state.inspections,...state.movements,...state.issues,...state.batches];}
+function totals(){return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:state.inspections.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:state.inspections.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:state.inspections.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
+function dashboard(){
+ const t=totals(),near=state.batches.filter(x=>x["Expiry Date"] && (new Date(x["Expiry Date"])-new Date())/86400000<=30 && (new Date(x["Expiry Date"])-new Date())/86400000>=0).length;
+ return `<div class="welcome"><div><div class="eyebrow">WORK OVERVIEW</div><h2>Good day. Here's your QC activity.</h2><div class="muted">Track inward material, inspection, movements and quality issues in one place.</div></div><button class="primary" data-goto="inward">＋ Add material inward</button></div>
+ <div class="stats">
+ ${stat("Total inward quantity",t.inward,"All inward records")}
+ ${stat("Total inspected",t.checked,"Inspection entries")}
+ ${stat("Defective quantity",t.defect,"Recorded in QC inspections","red")}
+ ${stat("Hold quantity",t.hold,"Awaiting / recorded hold","amber")}
+ </div>
+ <div class="notice">Prototype storage: entries currently save in this browser only. Cloud database, secure login, automated alerts and cross-device sync will be enabled after Supabase project credentials are connected. Export a backup regularly during testing.</div>
+ <div class="module-grid">
+ ${tile("＋","Material Inward","Invoice, vendor, material and batch","inward")}
+ ${tile("✓","QC Inspection","Sample, final, pass, defect and hold","inspection")}
+ ${tile("⇄","Material Movement","MTR, Midmile and WH-to-WH","movement")}
+ ${tile("⚑","Reject / Hold / Return","Damage, expiry, returns and approvals","issues")}
+ ${tile("◷","Batch & Expiry","MFG, expiry and 30-day watchlist","batches")}
+ ${tile("▤","Reports & Appraisal","Monthly summaries and six-month export","reports")}
+ ${tile("↺","Activity Log","Created and updated record history","activity")}
+ </div>
+ <div class="panel"><div class="panel-head"><h3>Expiry watchlist</h3><button class="secondary" data-goto="batches">View batches</button></div>${near?`<span class="tag amber">${near} batch(es) expiring within 30 days</span>`:`<div class="empty">No batch expiry alerts recorded yet.</div>`}</div>
+ <div class="panel"><div class="panel-head"><h3>Recent inward entries</h3><button class="secondary" data-goto="inward">View all</button></div>${tableFor("inward",state.inward.slice(0,5))}</div>`;
+}
+function stat(label,value,note,tone=""){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" ${tone==="red"?'style="color:var(--red)"':tone==="amber"?'style="color:var(--amber)"':""}>${Number(value).toLocaleString("en-IN")}</div><div class="stat-note">${note}</div></div>`;}
+function tile(icon,title,desc,page){return `<button class="module-card" data-goto="${page}"><div class="module-icon">${icon}</div><b>${title}</b><small>${desc}</small></button>`;}
+const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Material Name","Total Quantity","Unit","To Location","Batch Number"],inspection:["ID","Inspection Date","Inward Item ID","Material Name","Inspection Stage","Checked Quantity","Accepted Quantity","Defective Quantity","Hold Quantity"],movement:["ID","Movement Date","Movement Type","Material Name","From Location","To Location","Dispatch Quantity","Received Quantity","Status"],issues:["ID","Record Date","Material Name","Vendor Name","Category","Quantity","Reason","Return Date","Hold Cleared Date"],batches:["ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Available Quantity","Warehouse Location"],activity:["at","action","kind","recordId","details"]};
+function tableFor(kind,rows){
+ if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
+ const cols=columns[kind]||Object.keys(rows[0]);
+ return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function expiryCell(date){if(!date)return "—";const days=Math.ceil((new Date(date)-new Date())/86400000);return `<span class="tag ${days<0?"red":days<=30?"amber":"green"}">${escapeHTML(date)} · ${days<0?"Expired":days+" days"}</span>`;}
+function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><button class="primary" data-add="${kind}">＋ Add record</button></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
+function reports(){const t=totals();return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Live summaries from the records entered in this portal.</div></div><button class="primary" id="exportCsv">↓ Export all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">Date-range PDF / Excel report generation and automatic month tabs are part of the next implementation step. Current CSV export is a data backup, not the final appraisal workbook.</p></div>`;}
+function activity(){return section("activity","Activity history","Record creation and update timestamps. This first prototype logs newly created records.");}
+function render(){
+ $("#pageTitle").textContent=pageNames[currentPage];
+ const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
+ inward:()=>section("inward","Material inward","Record invoice, vendor, receipt location, quantities, photos and batch details."),
+ inspection:()=>section("inspections","QC inspection","Record sample, final and re-inspection quantities without overwriting earlier inspection stages."),
+ movement:()=>section("movements","Material movement","Track MTR, Midmile and warehouse-to-warehouse transfers."),
+ issues:()=>section("issues","Reject / hold / return","Track QC rejection, damage, expiry, hold clearance, return and approval details."),
+ batches:()=>section("batches","Batch & expiry","Track batch number, manufacturing date, expiry date and available quantity.")
+}[currentPage]||dashboard)();
+ $("#pageContent").innerHTML=content;
+ $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
+}
+function openForm(kind){
+ currentKind=kind;const schema=schemas[kind];if(!schema)return;
+ $("#dialogTitle").textContent=({inward:"New material inward",inspection:"New QC inspection",movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
+ $("#dialogFields").innerHTML=schema.map(([label,type,extra])=>{
+ let req=extra===true, opts=Array.isArray(extra)?extra:[];
+ let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type}" ${req?"required":""} ${type==="date"&&label.includes("Date")&&label!=="Expiry Date"?"":""}>`;
+ return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
+ }).join("");
+ if(kind==="inward"){$('[name="Inward Date"]').value=todayISO();}
+ if(kind==="inspection"){$('[name="Inspection Date"]').value=todayISO();}
+ if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
+ if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
+ $("#entryDialog").showModal();
+}
+function saveForm(e){
+ e.preventDefault();const form=$("#entryForm");if(!form.reportValidity())return;
+ const data=Object.fromEntries(new FormData(form).entries());
+ const prefix={inward:"INW",inspection:"QC",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
+ const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+ if(currentKind==="inspection"){
+ const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);
+ if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
+ }
+ const bucket = currentKind === "inspection" ? "inspections" : currentKind;
+ state[bucket].unshift(record);log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);save();$("#entryDialog").close();render();
+}
+function exportCsv(){
+ const kinds=["inward","inspections","movements","issues","batches","activity"];
+ const rows=[];
+ for(const k of kinds){for(const r of state[k])rows.push({Register:k,...r});}
+ if(!rows.length){alert("No data to export yet.");return;}
+ const keys=[...new Set(rows.flatMap(Object.keys))];
+ const csv=[keys.join(","),...rows.map(r=>keys.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(","))].join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`QC_Master_Backup_${todayISO()}.csv`;a.click();URL.revokeObjectURL(a.href);
+}
+document.addEventListener("click",e=>{
+ const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
+ const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
+ const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
+ if(e.target.id==="exportCsv")exportCsv();
+});
+$("#entryForm").addEventListener("submit",saveForm);
+$("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
+$("#today").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();

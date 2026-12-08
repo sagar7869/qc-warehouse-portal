@@ -1,0 +1,9 @@
+{
+  "name": "QC Warehouse Management Portal",
+  "short_name": "QC Portal",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f9",
+  "theme_color": "#102a43",
+  "icons": []
+}
