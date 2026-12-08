@@ -67,6 +67,7 @@ function sheetRecord(record,bucket="inward"){
   "Company":record["Company"]||"",
   "Material Name":record["Material Name"]||"",
   "Quantity":inward?(record["Total Quantity"]??""):(record["Dispatch Quantity"]??""),
+  "Unit":record["Unit"]||"",
   "Checked Quantity":inward?(record["Checked Quantity"]??""):"",
   "Accepted Quantity":inward?(record["Accepted Quantity"]??""):"",
   "Defective Quantity":inward?(record["Defective Quantity"]??""):"",
