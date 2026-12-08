@@ -153,7 +153,7 @@ function tableFor(kind,rows){
  return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=Math.ceil((new Date(date)-new Date())/86400000);return `<span class="tag ${days<0?"red":days<=30?"amber":"green"}">${escapeHTML(date)} · ${days<0?"Expired":days+" days"}</span>`;}
-function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><button class="primary" data-add="${kind}">＋ Add record</button></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
+function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
 function reports(){const t=totals();return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Live summaries from the records entered in this portal.</div></div><button class="primary" id="exportCsv">↓ Export all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">Date-range PDF / Excel report generation and automatic month tabs are part of the next implementation step. Current CSV export is a data backup, not the final appraisal workbook.</p></div>`;}
 function activity(){return section("activity","Activity history","Record creation and update timestamps. This first prototype logs newly created records.");}
 function render(){
@@ -223,14 +223,14 @@ function saveForm(e){
  }
  save();editingRecordId=null;$("#entryDialog").close();render();
 }
-function exportCsv(){
- const kinds=["inward","inspections","movements","issues","batches","activity"];
+function exportCsv(selectedKind=null){
+ const kinds=selectedKind?[selectedKind]:["inward","inspections","movements","issues","batches","activity"];
  const rows=[];
  for(const k of kinds){for(const r of state[k])rows.push({Register:k,...r});}
  if(!rows.length){alert("No data to export yet.");return;}
  const keys=[...new Set(rows.flatMap(Object.keys))];
  const csv=[keys.join(","),...rows.map(r=>keys.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(","))].join("\r\n");
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`QC_Master_Backup_${todayISO()}.csv`;a.click();URL.revokeObjectURL(a.href);
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`QC_${selectedKind||"Master_Backup"}_${todayISO()}.csv`;a.click();URL.revokeObjectURL(a.href);
 }
 document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
@@ -238,8 +238,10 @@ document.addEventListener("click",e=>{
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",inspections:"inspection",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
  const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
 });
+$("#pageContent").addEventListener("input",e=>{if(e.target.id!=="filterTable")return;const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});});
 $("#entryForm").addEventListener("submit",saveForm);
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 $("#today").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
