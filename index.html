@@ -10,6 +10,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-mark auth-mark">QC</div>
+      <div class="eyebrow">NAGPUR WAREHOUSE</div>
+      <h1>QC Warehouse Portal</h1>
+      <p>Sign in with your authorized Google account to open your personal QC workspace.</p>
+      <button id="googleSignIn" class="primary auth-button">Continue with Google</button>
+      <p id="authMessage" class="auth-message" role="status"></p>
+    </div>
+  </section>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">QC</div><div><b>Warehouse QC</b><small>Management Portal</small></div></div>
@@ -42,7 +52,6 @@
       <div class="dialog-actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="saveRecord" value="default">Save record</button></div>
     </form>
   </dialog>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
