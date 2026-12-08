@@ -121,8 +121,28 @@ function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"
 function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function allRecords(){return [...state.inward,...state.inspections,...state.movements,...state.issues,...state.batches];}
 function totals(){return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:state.inspections.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:state.inspections.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:state.inspections.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
+function daysUntilExpiry(date){
+ if(!date)return null;
+ const parts=String(date).split("-").map(Number);
+ if(parts.length!==3||parts.some(Number.isNaN))return null;
+ const target=new Date(parts[0],parts[1]-1,parts[2]);target.setHours(0,0,0,0);
+ const today=new Date();today.setHours(0,0,0,0);
+ return Math.round((target-today)/86400000);
+}
+function expiryLabel(days){
+ if(days===null)return "No expiry date";
+ if(days<0)return `Expired ${Math.abs(days)} day(s) ago`;
+ if(days===0)return "Expires today";
+ if(days<=7)return `Expires in ${days} day(s)`;
+ return `Expires in ${days} day(s)`;
+}
 function dashboard(){
- const t=totals(),near=state.batches.filter(x=>x["Expiry Date"] && (new Date(x["Expiry Date"])-new Date())/86400000<=30 && (new Date(x["Expiry Date"])-new Date())/86400000>=0).length;
+ const t=totals();
+ const expiring=state.batches.map(x=>({...x,daysLeft:daysUntilExpiry(x["Expiry Date"])})).filter(x=>x.daysLeft!==null&&x.daysLeft<=30).sort((a,b)=>a.daysLeft-b.daysLeft);
+ const expired=expiring.filter(x=>x.daysLeft<0).length;
+ const urgent=expiring.filter(x=>x.daysLeft>=0&&x.daysLeft<=7).length;
+ const upcoming=expiring.filter(x=>x.daysLeft>7&&x.daysLeft<=30).length;
+ const expiryRows=expiring.length?expiring.map(x=>`<tr><td>${escapeHTML(x["Material Name"]||"—")}</td><td>${escapeHTML(x["Batch Number"]||"—")}</td><td>${escapeHTML(x["Expiry Date"]||"—")}</td><td>${escapeHTML(x["Available Quantity"]||"—")} ${escapeHTML(x["Unit"]||"")}</td><td><span class="tag ${x.daysLeft<0?"red":x.daysLeft<=7?"amber":"green"}">${expiryLabel(x.daysLeft)}</span></td></tr>`).join(""):`<tr><td colspan="5">No expiry alerts within the next 30 days.</td></tr>`;
  return `<div class="welcome"><div><div class="eyebrow">WORK OVERVIEW</div><h2>Good day. Here's your QC activity.</h2><div class="muted">Track inward material, inspection, movements and quality issues in one place.</div></div><button class="primary" data-goto="inward">＋ Add material inward</button></div>
  <div class="stats">
  ${stat("Total inward quantity",t.inward,"All inward records")}
@@ -140,7 +160,7 @@ function dashboard(){
  ${tile("▤","Reports & Appraisal","Monthly summaries and six-month export","reports")}
  ${tile("↺","Activity Log","Created and updated record history","activity")}
  </div>
- <div class="panel"><div class="panel-head"><h3>Expiry watchlist</h3><button class="secondary" data-goto="batches">View batches</button></div>${near?`<span class="tag amber">${near} batch(es) expiring within 30 days</span>`:`<div class="empty">No batch expiry alerts recorded yet.</div>`}</div>
+ <div class="panel"><div class="panel-head"><h3>Expiry alerts</h3><button class="secondary" data-goto="batches">View batches</button></div><div class="stats"><div class="stat"><div class="stat-label">Expired</div><div class="stat-value" style="color:var(--red)">${expired}</div><div class="stat-note">Immediate action</div></div><div class="stat"><div class="stat-label">Due in 7 days</div><div class="stat-value" style="color:var(--amber)">${urgent}</div><div class="stat-note">Urgent watch</div></div><div class="stat"><div class="stat-label">Due in 8–30 days</div><div class="stat-value">${upcoming}</div><div class="stat-note">Upcoming expiry</div></div></div><div class="table-wrap"><table><thead><tr><th>Material</th><th>Batch</th><th>Expiry Date</th><th>Available Qty</th><th>Status</th></tr></thead><tbody>${expiryRows}</tbody></table></div></div>
  <div class="panel"><div class="panel-head"><h3>Recent inward entries</h3><button class="secondary" data-goto="inward">View all</button></div>${tableFor("inward",state.inward.slice(0,5))}</div>`;
 }
 function stat(label,value,note,tone=""){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" ${tone==="red"?'style="color:var(--red)"':tone==="amber"?'style="color:var(--amber)"':""}>${Number(value).toLocaleString("en-IN")}</div><div class="stat-note">${note}</div></div>`;}
@@ -152,7 +172,7 @@ function tableFor(kind,rows){
  const canEdit = ["inward","inspections","movements","issues","batches"].includes(kind);
  return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
-function expiryCell(date){if(!date)return "—";const days=Math.ceil((new Date(date)-new Date())/86400000);return `<span class="tag ${days<0?"red":days<=30?"amber":"green"}">${escapeHTML(date)} · ${days<0?"Expired":days+" days"}</span>`;}
+function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(date)} · ${expiryLabel(days)}</span>`;}
 function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
 function reports(){const t=totals();return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Live summaries from the records entered in this portal.</div></div><button class="primary" id="exportCsv">↓ Export all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">Date-range PDF / Excel report generation and automatic month tabs are part of the next implementation step. Current CSV export is a data backup, not the final appraisal workbook.</p></div>`;}
 function activity(){return section("activity","Activity history","Record creation and update timestamps. This first prototype logs newly created records.");}
