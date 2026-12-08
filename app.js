@@ -163,7 +163,7 @@ function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"
 function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function allRecords(){return [...state.inward,...state.inspections,...state.movements,...state.issues,...state.batches];}
 function inspectionRows(){return [...state.inward.flatMap(r=>(r.inspectionHistory||[])),...(state.inspections||[])];}
-function totals(){const q=inspectionRows();return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:q.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:q.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:q.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
+function totals(){const legacy=state.inspections||[];return {inward:state.inward.reduce((a,x)=>a+Number(x["Total Quantity"]||0),0),checked:state.inward.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0)+legacy.reduce((a,x)=>a+Number(x["Checked Quantity"]||0),0),defect:state.inward.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0)+legacy.reduce((a,x)=>a+Number(x["Defective Quantity"]||0),0),hold:state.inward.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)+legacy.reduce((a,x)=>a+Number(x["Hold Quantity"]||0),0)};}
 function daysUntilExpiry(date){
  if(!date)return null;
  const parts=String(date).split("-").map(Number);
