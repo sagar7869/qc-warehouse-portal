@@ -149,7 +149,7 @@ const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Materi
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
- const canEdit = kind === "inward";
+ const canEdit = ["inward","inspections","movements","issues","batches"].includes(kind);
  return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="inward" data-id="${escapeHTML(r.id)}">Edit</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=Math.ceil((new Date(date)-new Date())/86400000);return `<span class="tag ${days<0?"red":days<=30?"amber":"green"}">${escapeHTML(date)} · ${days<0?"Expired":days+" days"}</span>`;}
@@ -226,7 +226,7 @@ document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
- const edit=e.target.closest("[data-edit]");if(edit){const record=(state[edit.dataset.edit]||[]).find(x=>x.id===edit.dataset.id);if(record)openForm(edit.dataset.edit,record);return;}
+ const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",inspections:"inspection",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
  if(e.target.id==="exportCsv")exportCsv();
 });
 $("#entryForm").addEventListener("submit",saveForm);
