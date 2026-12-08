@@ -97,6 +97,7 @@ async function initializeCloud(user){
 }
 let currentPage = "dashboard";
 let currentKind = "";
+let editingRecordId = null;
 const pageNames = {dashboard:"Dashboard",inward:"Material Inward",inspection:"QC Inspection",movement:"Material Movement",issues:"Reject / Hold / Return",batches:"Batch & Expiry",reports:"Reports & Appraisal",activity:"Activity Log"};
 const schemas = {
  inward:[["Inward Date","date",true],["Vendor Name","text",true],["Company","text"],["Invoice Number","text",true],["Invoice Date","date"],["Material Name","text",true],["Material Category","select",["Electrical","Mechanical","Chemical","Cable","Hardware","Other"]],["Total Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["From Location","text"],["To Location","text"],["Invoice / Photo Drive Link","url"],["Batch Number","text"],["Manufacturing Date","date"],["Expiry Date","date"],["Remarks","textarea"]],
@@ -148,7 +149,8 @@ const columns={inward:["ID","Inward Date","Vendor Name","Invoice Number","Materi
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
- return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ const canEdit = kind === "inward";
+ return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(new Date(r[c]).toLocaleString()):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="inward" data-id="${escapeHTML(r.id)}">Edit</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=Math.ceil((new Date(date)-new Date())/86400000);return `<span class="tag ${days<0?"red":days<=30?"amber":"green"}">${escapeHTML(date)} · ${days<0?"Expired":days+" days"}</span>`;}
 function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><button class="primary" data-add="${kind}">＋ Add record</button></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
@@ -166,31 +168,50 @@ function render(){
  $("#pageContent").innerHTML=content;
  $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
-function openForm(kind){
- currentKind=kind;const schema=schemas[kind];if(!schema)return;
- $("#dialogTitle").textContent=({inward:"New material inward",inspection:"New QC inspection",movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
+function openForm(kind, record=null){
+ currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
+ $("#dialogTitle").textContent=record?"Edit material inward":({inward:"New material inward",inspection:"New QC inspection",movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
  $("#dialogFields").innerHTML=schema.map(([label,type,extra])=>{
  let req=extra===true, opts=Array.isArray(extra)?extra:[];
  let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type}" ${req?"required":""} ${type==="date"&&label.includes("Date")&&label!=="Expiry Date"?"":""}>`;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
  }).join("");
- if(kind==="inward"){$('[name="Inward Date"]').value=todayISO();}
- if(kind==="inspection"){$('[name="Inspection Date"]').value=todayISO();}
- if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
- if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
+ if(record){
+  for(const [key,value] of Object.entries(record)){
+   const field=$('[name="'+CSS.escape(key)+'"]');
+   if(field)field.value=value??"";
+  }
+ } else {
+  if(kind==="inward"){$('[name="Inward Date"]').value=todayISO();}
+  if(kind==="inspection"){$('[name="Inspection Date"]').value=todayISO();}
+  if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
+  if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
+ }
+ $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
 }
 function saveForm(e){
  e.preventDefault();const form=$("#entryForm");if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
- const prefix={inward:"INW",inspection:"QC",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
- const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
- if(currentKind==="inspection"){
- const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);
- if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
- }
  const bucket = currentKind === "inspection" ? "inspections" : currentKind;
- state[bucket].unshift(record);log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);save();$("#entryDialog").close();render();
+ if(currentKind==="inspection"){
+  const checked=Number(data["Checked Quantity"]||0),accepted=Number(data["Accepted Quantity"]||0),defect=Number(data["Defective Quantity"]||0),hold=Number(data["Hold Quantity"]||0);
+  if(accepted+defect+hold>checked){alert("Accepted + Defective + Hold quantity cannot exceed Checked Quantity.");return;}
+ }
+ if(editingRecordId){
+  const index=state[bucket].findIndex(x=>x.id===editingRecordId);
+  if(index<0){alert("Record not found. Refresh the page and try again.");return;}
+  const previous=state[bucket][index];
+  const updated={...previous,...data,updatedAt:new Date().toISOString()};
+  state[bucket][index]=updated;
+  log("UPDATED",bucket,updated.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
+ } else {
+  const prefix={inward:"INW",inspection:"QC",movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
+  const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  state[bucket].unshift(record);
+  log("CREATED",bucket,record.id,`${data["Material Name"]||""} ${data["Invoice Number"]||""}`);
+ }
+ save();editingRecordId=null;$("#entryDialog").close();render();
 }
 function exportCsv(){
  const kinds=["inward","inspections","movements","issues","batches","activity"];
@@ -205,6 +226,7 @@ document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
+ const edit=e.target.closest("[data-edit]");if(edit){const record=(state[edit.dataset.edit]||[]).find(x=>x.id===edit.dataset.id);if(record)openForm(edit.dataset.edit,record);return;}
  if(e.target.id==="exportCsv")exportCsv();
 });
 $("#entryForm").addEventListener("submit",saveForm);
