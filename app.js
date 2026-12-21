@@ -123,10 +123,23 @@ async function reconcileReturnMaterialsWithSheet(){
   if(!result.success)throw new Error(result.error||"Return Material sheet read failed.");
   const sheetRows=Array.isArray(result.records)?result.records:[];
   const cloudRows=state.returnMaterials||[];
-  const rowKey=r=>String(r["Module Record ID"]||r.id||r["Return Code"]||"");
-   const cloudById=new Map(cloudRows.map(r=>[rowKey(r),r]));
-   const sheetById=new Map(sheetRows.filter(r=>r["Return Code"]).map(r=>[rowKey(r),r]));
-   const merged=[];
+  const cloudById=new Map(cloudRows.map(r=>[String(r["Module Record ID"]||r.id||r["Return Code"]||""),r]));
+  // Match a legacy sheet row (old Return-Code key) to its cloud module by
+  // Return Code + Original Serial Number before syncing, avoiding duplicates.
+  const normalizedSheetRows=sheetRows.map(row=>{
+   const currentId=String(row["Module Record ID"]||row.id||row["Return Code"]||"");
+   if(cloudById.has(currentId))return row;
+   const code=String(row["Return Code"]||"").trim();
+   const serial=String(row["Original Serial Number"]||"").trim().toLowerCase();
+   if(!code||!serial)return row;
+   const candidate=cloudRows.find(cloud=>
+    String(cloud["Return Code"]||"").trim()===code &&
+    String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial
+   );
+   return candidate?{...row,id:candidate.id,"Module Record ID":candidate.id}:row;
+  });
+  const sheetById=new Map(normalizedSheetRows.filter(r=>r["Return Code"]).map(r=>[String(r["Module Record ID"]||r.id||r["Return Code"]),r]));
+  const merged=[];
   for(const [id,sheetRow] of sheetById){
    const cloud=cloudById.get(id);
    const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
@@ -152,7 +165,6 @@ async function reconcileReturnMaterialsWithSheet(){
   console.info("Return Material two-way sync completed:",merged.length);
  }catch(error){console.warn("Return Material sheet reconciliation unavailable:",error);}
 }
-
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
   cloudUser = user; cloudReady = false;
