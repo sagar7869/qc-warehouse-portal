@@ -376,8 +376,8 @@ function exportMonthlyExcel(){
  const month=$("#reportMonth")?.value;
  if(!month){alert("Please select report month.");return;}
  if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
- const kinds=["inward","movements","issues","batches","activity"];
- const labels={inward:"Daily Inward & QC",movements:"Material Movement",issues:"Reject Hold Return",batches:"Batch Expiry",activity:"Activity Log"};
+ const kinds=["inward","movements","issues","batches","returnMaterials","activity"];
+ const labels={inward:"Daily Inward & QC",movements:"Material Movement",issues:"Reject Hold Return",batches:"Batch Expiry",returnMaterials:"Return Material",activity:"Activity Log"};
  const filtered=Object.fromEntries(kinds.map(k=>[k,(state[k]||[]).filter(r=>monthOfRecord(k,r)===month)]));
  const wb=XLSX.utils.book_new();
  const combinedQC=filtered.inward.flatMap(r=>(r.inspectionHistory||[]).filter(h=>String(h["Inspection Date"]||"").slice(0,7)===month));
@@ -417,7 +417,7 @@ document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
- const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
+ const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches",returnMaterials:"returnMaterials"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
  const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||bucket==="returnMaterials")syncSheetRecord(record,bucket==="inward"?"inward":bucket==="movements"?"movements":"returnMaterials","delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
