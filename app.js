@@ -321,11 +321,71 @@ function openInwardForm(record=null){
 }
 const returnCommonFields=["Return Code","Return Date","Return From","Site ID","Material Category","Material Name","Company / Make","Wattage","Return Quantity","Unit","DRET ID","Photo / Document Link"];
 const returnModuleFields=["Original Serial Number","Return Reason","Condition on Arrival","Return Material Status","Hold Reason","Replacement Done","Material Replacement Company","Replacement Wattage","Replacement Quantity","Replacement Serial Number","Replacement Unit","Replacement Date","Replacement Approved By","Remarks"];
-function returnFieldHTML(label,value="",required=false){const def=schemas.returnMaterials.find(x=>x[0]===label)||[label,"text"],type=def[1],opts=Array.isArray(def[2])?def[2]:[],safe=escapeHTML(value??"");let input="";if(type==="textarea")input='<textarea name="'+label+'" '+(required?"required":"")+'>'+safe+'</textarea>';else if(type==="select")input='<select name="'+label+'" '+(required?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option value="'+escapeHTML(o)+'" '+(String(value)===o?"selected":"")+'>'+escapeHTML(o)+'</option>').join("")+'</select>';else input='<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' value="'+(type==="date"?formatDateDisplay(safe):safe)+'" '+(required?"required":"")+'>';return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(required?" *":"")+'</label>'+input+'</div>';}
-function returnModuleCard(index,record={}){const yes=record["Replacement Done"]==="Yes";return '<section class="panel return-module-card" style="margin-top:12px"><h3>Module / Item '+(index+1)+'</h3><div class="form-grid">'+returnModuleFields.map(label=>{const field=returnFieldHTML(label,record[label]??"",["Original Serial Number","Return Reason"].includes(label));return label.startsWith("Replacement ")||label==="Material Replacement Company"?'<div class="return-replacement-field" '+(yes?"":"hidden")+'>'+field+'</div>':field;}).join("")+'</div></section>';}
-function openReturnMaterialForm(record=null){currentKind="returnMaterials";editingRecordId=record?.id||null;$("#dialogTitle").textContent=record?"Edit module record":"New return material";const common=record||{};$("#dialogFields").innerHTML='<section class="panel"><h3>Common return details</h3><div class="form-grid">'+returnCommonFields.map(k=>returnFieldHTML(k,common[k]??(k==="Return Date"?todayISO():k==="Return Quantity"?"1":""),["Return Date","Material Name","Return Quantity"].includes(k))).join("")+'<div class="field"><label>Individual module details?</label><select name="Individual Mode" id="returnIndividualMode"><option value="No" '+(!record?.["Module Record ID"]?"selected":"")+'>No – one combined record</option><option value="Yes" '+(record?.["Module Record ID"]?"selected":"")+'>Yes – separate details per module</option></select></div></div></section><div id="returnModuleRows">'+returnModuleCard(0,record||{})+'</div><p class="muted">Individual mode mein Return Quantity ke hisaab se har module ki alag entry banegi. Replacement Done = Yes select karne par replacement fields dikhenge.</p>';const code=$('[name="Return Code"]');code.value=record?.["Return Code"]||uid("RET");code.readOnly=true;$("#saveRecord").textContent=record?"Update module record":"Save return material";$("#entryDialog").showModal();}
-function renderReturnModuleRows(){const host=$("#returnModuleRows");if(!host)return;const individual=$('[name="Individual Mode"]').value==="Yes",qty=individual?Math.min(500,Math.max(1,Number($('[name="Return Quantity"]').value)||1)):1,previous=[...host.querySelectorAll(".return-module-card")].map(card=>Object.fromEntries([...card.querySelectorAll("[name]")].map(el=>[el.name,el.value])));host.innerHTML=Array.from({length:qty},(_,i)=>returnModuleCard(i,previous[i]||{})).join("");}
-function saveReturnMaterialForm(form){if(!form.reportValidity())return;const data={};for(const [key,value] of new FormData(form).entries())data[key]=DATE_FIELDS.has(key)?normalizeDateValue(value):String(value).trim();const individual=data["Individual Mode"]==="Yes",qty=individual?Math.min(500,Math.max(1,Number(data["Return Quantity"])||1)):1,cards=[...$("#returnModuleRows").querySelectorAll(".return-module-card")];if(cards.length!==qty){alert("Return Quantity aur module detail rows match nahi kar rahe. Quantity check karein.");return;}const common={};returnCommonFields.forEach(k=>common[k]=data[k]??"");const now=new Date().toISOString(),records=[];cards.forEach((card,index)=>{const detail={};card.querySelectorAll("[name]").forEach(el=>detail[el.name]=DATE_FIELDS.has(el.name)?normalizeDateValue(el.value):String(el.value||"").trim());const id=editingRecordId||(individual?common["Return Code"]+"-M"+String(index+1).padStart(2,"0"):uid("RETROW")),previous=(state.returnMaterials||[]).find(x=>x.id===id),record={...(previous||{}),...common,...detail,id,"Module Record ID":id,"Return Code":common["Return Code"],"Return Quantity":individual?"1":common["Return Quantity"],"Status Updated Date":detail["Status Updated Date"]||todayISO(),"Last Updated":now,createdAt:previous?.createdAt||now,updatedAt:now};if(detail["Replacement Done"]!=="Yes")["Material Replacement Company","Replacement Wattage","Replacement Quantity","Replacement Serial Number","Replacement Unit","Replacement Date","Replacement Approved By"].forEach(k=>record[k]="");records.push(record);});if(editingRecordId){const index=state.returnMaterials.findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh karke dobara try karein.");return;}state.returnMaterials[index]=records[0];log("UPDATED","returnMaterials",records[0].id,records[0]["Material Name"]||"");}else records.forEach(record=>{state.returnMaterials.unshift(record);log("CREATED","returnMaterials",record.id,record["Material Name"]||"");});save();records.forEach(record=>syncSheetRecord(record,"returnMaterials"));editingRecordId=null;$("#entryDialog").close();render();}
+function returnFieldHTML(label,value="",required=false,extraClass=""){
+ const def=schemas.returnMaterials.find(x=>x[0]===label)||[label,"text"],type=def[1],opts=Array.isArray(def[2])?def[2]:[],safe=escapeHTML(value??"");
+ let input="";
+ if(type==="textarea")input='<textarea name="'+label+'" '+(required?"required":"")+'>'+safe+'</textarea>';
+ else if(type==="select")input='<select name="'+label+'" '+(required?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option value="'+escapeHTML(o)+'" '+(String(value)===o?"selected":"")+'>'+escapeHTML(o)+'</option>').join("")+'</select>';
+ else input='<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' value="'+(type==="date"?formatDateDisplay(safe):safe)+'" '+(required?"required":"")+'>';
+ return '<div class="field '+(type==="textarea"?"full ":"")+(extraClass||"")+'"><label>'+label+(required?" *":"")+'</label>'+input+'</div>';
+}
+function returnModuleCard(index,record={}){
+ const yes=record["Replacement Done"]==="Yes",hold=record["Return Material Status"]==="Hold";
+ return '<section class="return-module-card"><div class="return-module-title"><b>Module / Item '+(index+1)+'</b><span>Module details</span></div>'+
+ '<div class="return-module-grid"><div class="return-serial-field">'+returnFieldHTML("Original Serial Number",record["Original Serial Number"]??"")+'</div>'+
+ returnFieldHTML("Return Reason",record["Return Reason"]??"",true)+
+ returnFieldHTML("Condition on Arrival",record["Condition on Arrival"]??"")+
+ returnFieldHTML("Return Material Status",record["Return Material Status"]??"")+
+ returnFieldHTML("Replacement Done",record["Replacement Done"]??"")+'</div>'+
+ '<div class="return-hold-fields" '+(hold?"":"hidden")+'>'+returnFieldHTML("Hold Reason",record["Hold Reason"]??"",hold)+'</div>'+
+ '<div class="return-replacement-fields" '+(yes?"":"hidden")+'><div class="return-module-grid">'+
+ returnFieldHTML("Material Replacement Company",record["Material Replacement Company"]??"")+
+ returnFieldHTML("Replacement Wattage",record["Replacement Wattage"]??"")+
+ returnFieldHTML("Replacement Quantity",record["Replacement Quantity"]??"")+
+ returnFieldHTML("Replacement Serial Number",record["Replacement Serial Number"]??"")+
+ returnFieldHTML("Replacement Unit",record["Replacement Unit"]??"")+
+ returnFieldHTML("Replacement Date",record["Replacement Date"]??"")+
+ returnFieldHTML("Replacement Approved By",record["Replacement Approved By"]??"")+
+ '</div></div><div class="return-module-remarks">'+returnFieldHTML("Remarks",record["Remarks"]??"")+'</div></section>';
+}
+function openReturnMaterialForm(record=null){
+ currentKind="returnMaterials";editingRecordId=record?.id||null;
+ $("#dialogTitle").textContent=record?"Edit module record":"New return material";
+ const common=record||{},isIndividual=!!(record?.["Module Record ID"]||record?.id?.includes("-M"));
+ $("#dialogFields").innerHTML='<section class="return-common-panel"><div class="return-section-heading"><b>Return details</b><span>Common information</span></div><div class="return-common-grid">'+
+ returnCommonFields.map(k=>returnFieldHTML(k,common[k]??(k==="Return Date"?todayISO():k==="Return Quantity"?"1":""),["Return Date","Material Name","Return Quantity"].includes(k))).join("")+
+ '<div class="field"><label>Individual module details?</label><select name="Individual Mode" id="returnIndividualMode"><option value="No" '+(!isIndividual?"selected":"")+'>No – combined entry</option><option value="Yes" '+(isIndividual?"selected":"")+'>Yes – module-wise entry</option></select></div></div></section><div id="returnModuleRows"></div>';
+ const code=$('[name="Return Code"]');code.value=record?.["Return Code"]||uid("RET");code.readOnly=true;
+ $("#saveRecord").textContent=record?"Update module record":"Save return material";
+ renderReturnModuleRows(record?[record]:[]);
+ $("#entryDialog").showModal();
+}
+function renderReturnModuleRows(existingRows=null){
+ const host=$("#returnModuleRows");if(!host)return;
+ const individual=$('[name="Individual Mode"]').value==="Yes",qty=individual?Math.min(500,Math.max(1,Number($('[name="Return Quantity"]').value)||1)):1;
+ const previous=existingRows||[...host.querySelectorAll(".return-module-card")].map(card=>{const values={};card.querySelectorAll("[name]").forEach(el=>values[el.name]=el.value);return values;});
+ host.innerHTML=Array.from({length:qty},(_,i)=>returnModuleCard(i,previous[i]||{})).join("");
+ const category=$('[name="Material Category"]')?.value;
+ host.querySelectorAll(".return-serial-field").forEach(el=>{el.hidden=category!=="Module";const input=el.querySelector("input,textarea");if(input)input.required=category==="Module";});
+}
+function saveReturnMaterialForm(form){
+ if(!form.reportValidity())return;
+ const data={};for(const [key,value] of new FormData(form).entries())data[key]=DATE_FIELDS.has(key)?normalizeDateValue(value):String(value).trim();
+ const individual=data["Individual Mode"]==="Yes",qty=individual?Math.min(500,Math.max(1,Number(data["Return Quantity"])||1)):1,cards=[...$("#returnModuleRows").querySelectorAll(".return-module-card")];
+ if(cards.length!==qty){alert("Return Quantity aur module detail rows match nahi kar rahe. Quantity check karein.");return;}
+ const common={};returnCommonFields.forEach(k=>common[k]=data[k]??"");const now=new Date().toISOString(),records=[];
+ cards.forEach((card,index)=>{
+  const detail={};card.querySelectorAll("[name]").forEach(el=>detail[el.name]=DATE_FIELDS.has(el.name)?normalizeDateValue(el.value):String(el.value||"").trim());
+  const id=editingRecordId||(individual?common["Return Code"]+"-M"+String(index+1).padStart(2,"0"):uid("RETROW")),previous=(state.returnMaterials||[]).find(x=>x.id===id);
+  const record={...(previous||{}),...common,...detail,id,"Module Record ID":id,"Return Code":common["Return Code"],"Return Quantity":individual?"1":common["Return Quantity"],"Status Updated Date":detail["Status Updated Date"]||todayISO(),"Last Updated":now,createdAt:previous?.createdAt||now,updatedAt:now};
+  if(detail["Return Material Status"]!=="Hold")record["Hold Reason"]="";
+  if(detail["Replacement Done"]!=="Yes")["Material Replacement Company","Replacement Wattage","Replacement Quantity","Replacement Serial Number","Replacement Unit","Replacement Date","Replacement Approved By"].forEach(k=>record[k]="");
+  records.push(record);
+ });
+ if(editingRecordId){const index=state.returnMaterials.findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh karke dobara try karein.");return;}state.returnMaterials[index]=records[0];log("UPDATED","returnMaterials",records[0].id,records[0]["Material Name"]||"");}
+ else records.forEach(record=>{state.returnMaterials.unshift(record);log("CREATED","returnMaterials",record.id,record["Material Name"]||"");});
+ save();records.forEach(record=>syncSheetRecord(record,"returnMaterials"));editingRecordId=null;$("#entryDialog").close();render();
+}
 function openForm(kind, record=null){
  if(kind==="inward"){openInwardForm(record);return;}if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
@@ -496,7 +556,16 @@ document.addEventListener("click",e=>{
 });
 $("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
 $("#pageContent").addEventListener("change",e=>{if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
-$("#entryForm").addEventListener("change",e=>{if(currentKind==="returnMaterials"&&(e.target.id==="returnIndividualMode"||e.target.name==="Return Quantity")){renderReturnModuleRows();return;}if(e.target.name==="Replacement Done"&&currentKind==="returnMaterials"){const card=e.target.closest(".return-module-card");card?.querySelectorAll(".return-replacement-field").forEach(el=>el.hidden=e.target.value!=="Yes");}});$("#entryForm").addEventListener("submit",saveForm);
+$("#entryForm").addEventListener("change",e=>{
+ if(currentKind!=="returnMaterials")return;
+ if(e.target.id==="returnIndividualMode"||e.target.name==="Return Quantity"){renderReturnModuleRows();return;}
+ if(e.target.name==="Material Category"){renderReturnModuleRows();return;}
+ if(e.target.name==="Replacement Done"){const card=e.target.closest(".return-module-card"),box=card?.querySelector(".return-replacement-fields");if(box)box.hidden=e.target.value!=="Yes";if(e.target.value!=="Yes")card?.querySelectorAll(".return-replacement-fields input,.return-replacement-fields select,.return-replacement-fields textarea").forEach(el=>el.value="");}
+ if(e.target.name==="Return Material Status"){const card=e.target.closest(".return-module-card"),box=card?.querySelector(".return-hold-fields");if(box)box.hidden=e.target.value!=="Hold";const reason=box?.querySelector('[name="Hold Reason"]');if(reason){reason.required=e.target.value==="Hold";if(e.target.value!=="Hold")reason.value="";}}
+});
+$("#entryForm").addEventListener("submit",saveForm);
+$("#entryDialog").querySelectorAll('[value="cancel"]').forEach(button=>button.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;}));
+$("#entryDialog").querySelector(".dialog-head .icon-btn")?.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;});
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 $("#today").textContent=formatDateDisplay(todayISO());
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
