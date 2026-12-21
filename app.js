@@ -275,7 +275,7 @@ function openForm(kind, record=null){
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=value??"";}}
  else if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
  else if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
- else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=todayISO();$('[name="Status Updated Date"]').value=todayISO();$('[name="Last Updated"]').value=new Date().toLocaleString("en-IN");}
+ else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=todayISO();$('[name="Status Updated Date"]').value=todayISO();$('[name="Last Updated"]').value=new Date().toISOString();}
  if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
@@ -358,11 +358,11 @@ function saveForm(e){
  if(duplicate){alert("Possible duplicate record found. Check the existing register.");return;}
  if(editingRecordId){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh the page and try again.");return;}
-  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};if(bucket==="returnMaterials")updated["Last Updated"]=new Date().toLocaleString("en-IN");
+  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};if(bucket==="returnMaterials")updated["Last Updated"]=updated.updatedAt;
   state[bucket][index]=updated;savedRecord=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
  }else{
   const prefix={movement:"MOV",issues:"ISS",batches:"BAT",returnMaterials:"RET"}[currentKind];
-  const now=new Date().toISOString();const record={id:uid(prefix),...data,...(bucket==="returnMaterials"?{"Return Code":data["Return Code"]||uid("RET"),"Last Updated":new Date().toLocaleString("en-IN")}:{ }),createdAt:now,updatedAt:now};
+  const now=new Date().toISOString();const returnCode=bucket==="returnMaterials"?(data["Return Code"]||uid("RET")):"";const record={id:bucket==="returnMaterials"?returnCode:uid(prefix),...data,...(bucket==="returnMaterials"?{"Return Code":returnCode,"Last Updated":now}:{}),createdAt:now,updatedAt:now};
   state[bucket].unshift(record);savedRecord=record;log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
  save();if(bucket==="movement"&&savedRecord)syncSheetRecord(savedRecord,"movements");if(bucket==="returnMaterials"&&savedRecord)syncSheetRecord(savedRecord,"returnMaterials");editingRecordId=null;$("#entryDialog").close();render();
