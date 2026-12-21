@@ -483,6 +483,6 @@ $("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){c
 $("#pageContent").addEventListener("change",e=>{if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
 $("#entryForm").addEventListener("submit",saveForm);
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
-$("#today").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
+$("#today").textContent=formatDateDisplay(todayISO());
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();
