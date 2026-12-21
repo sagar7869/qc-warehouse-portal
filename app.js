@@ -282,7 +282,7 @@ function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
  const canEdit = ["inward","movements","issues","batches","returnMaterials"].includes(kind);
- return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(formatDateDisplay(r[c],true)):DATE_FIELDS.has(c)?escapeHTML(formatDateDisplay(r[c])):c==="Last Updated"?escapeHTML(formatDateDisplay(r[c],true)):c==="Invoice Group ID"?escapeHTML(r.invoiceGroupId||"Legacy"):c==="QC History"?((r.inspectionHistory||[]).length?escapeHTML((r.inspectionHistory||[]).map(h=>`${formatDateDisplay(h["Inspection Date"])||"date n/a"} – ${h["Inspection Stage"]||"QC"}: ${h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0} checked, ${h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0} rejected`).join(" | ")):"—"):c==="Reject Qty"?escapeHTML(r["Defective Quantity"]??"—"):kind==="returnMaterials"&&["Original Serial Number","Return Reason","Condition on Arrival","Replacement Serial Number"].includes(c)?escapeHTML(r[c]??"—").replace(/\r?\n/g,"<br>"):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
+ return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map((r,rowIndex)=>`<tr data-record-index="${rowIndex}">${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(formatDateDisplay(r[c],true)):DATE_FIELDS.has(c)?escapeHTML(formatDateDisplay(r[c])):c==="Last Updated"?escapeHTML(formatDateDisplay(r[c],true)):c==="Invoice Group ID"?escapeHTML(r.invoiceGroupId||"Legacy"):c==="QC History"?((r.inspectionHistory||[]).length?escapeHTML((r.inspectionHistory||[]).map(h=>`${formatDateDisplay(h["Inspection Date"])||"date n/a"} – ${h["Inspection Stage"]||"QC"}: ${h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0} checked, ${h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0} rejected`).join(" | ")):"—"):c==="Reject Qty"?escapeHTML(r["Defective Quantity"]??"—"):kind==="returnMaterials"&&["Original Serial Number","Return Reason","Condition on Arrival","Replacement Serial Number"].includes(c)?escapeHTML(r[c]??"—").replace(/\r?\n/g,"<br>"):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(formatDateDisplay(date))} · ${expiryLabel(days)}</span>`;}
 function section(kind,title,desc){const rows=state[kind]||[];return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
@@ -543,14 +543,36 @@ function exportMonthlyExcel(){
  }
  XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
 }
+function exportRegisterExcel(kind){
+ if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
+ let sourceRows=state[kind]||[];
+ if(kind==="returnMaterials"){sourceRows=filteredReturnMaterials();}
+ else{const table=document.querySelector("#registerTable table");if(table){const visibleIndexes=[...table.querySelectorAll("tbody tr:not([hidden])")].map(row=>Number(row.dataset.recordIndex)).filter(Number.isInteger);sourceRows=sourceRows.filter((_,index)=>visibleIndexes.includes(index));}}
+ if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}
+ const headers=columns[kind]||Object.keys(sourceRows[0]);
+ const displayValue=(record,key)=>{
+  if(key==="Invoice Group ID")return record.invoiceGroupId||"Legacy";
+  if(key==="QC History")return (record.inspectionHistory||[]).map(h=>String(formatDateDisplay(h["Inspection Date"])||"date n/a")+" – "+(h["Inspection Stage"]||"QC")+": "+(h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0)+" checked, "+(h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0)+" rejected").join(" | ");
+  if(key==="Reject Qty")return record["Defective Quantity"]??"";
+  if(key==="Last Updated"||key==="at")return formatDateDisplay(record[key],true);
+  if(DATE_FIELDS.has(key))return formatDateDisplay(record[key]);
+  return record[key]??"";
+ };
+ const matrix=[headers,...sourceRows.map(record=>headers.map(key=>displayValue(record,key)))];
+ const ws=XLSX.utils.aoa_to_sheet(matrix);
+ ws["!cols"]=headers.map(key=>{const longest=Math.max(String(key).length,...sourceRows.slice(0,150).map(r=>String(displayValue(r,key)??"").length));return {wch:Math.min(Math.max(longest+3,13),38)};});
+ ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(pageNames[kind]||kind).slice(0,31));
+ XLSX.writeFile(wb,"QC_"+kind+"_Filtered_"+todayISO()+".xlsx");
+}
 function exportCsv(selectedKind=null){
- const kinds=selectedKind?[selectedKind]:["inward","movements","issues","batches","returnMaterials","activity"];
- const rows=[];
+ if(selectedKind){exportRegisterExcel(selectedKind);return;}
+ const kinds=["inward","movements","issues","batches","returnMaterials","activity"];const rows=[];
  for(const k of kinds){for(const r of state[k]){const formatted=Object.fromEntries(Object.entries(r).map(([key,value])=>[key,DATE_FIELDS.has(key)?formatDateDisplay(value):key==="Last Updated"||key==="at"?formatDateDisplay(value,true):value]));rows.push({Register:k,...formatted});}}
  if(!rows.length){alert("No data to export yet.");return;}
  const keys=[...new Set(rows.flatMap(Object.keys))];
- const csv=[keys.join(","),...rows.map(r=>keys.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(","))].join("\r\n");
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`QC_${selectedKind||"Master_Backup"}_${todayISO()}.csv`;a.click();URL.revokeObjectURL(a.href);
+ const csv=[keys.join(","),...rows.map(r=>keys.map(k=>"\""+String(r[k]??"").replace(/"/g,'""')+"\"").join(","))].join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="QC_Master_Backup_"+todayISO()+".csv";a.click();URL.revokeObjectURL(a.href);
 }
 document.addEventListener("click",e=>{
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
