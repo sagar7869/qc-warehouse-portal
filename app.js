@@ -328,9 +328,9 @@ function openForm(kind, record=null){
  return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
- else if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
- else if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
- else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=todayISO();$('[name="Status Updated Date"]').value=todayISO();$('[name="Last Updated"]').value=new Date().toISOString();}
+ else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
+ else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
+ else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
  if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
