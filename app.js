@@ -136,7 +136,7 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  for (const bucket of ["inward","movements"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
+  for (const bucket of ["inward","movements","returnMaterials"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
   console.info("QC Portal Firestore sync ready for", user.uid);
 }
 let currentPage = "dashboard";
@@ -148,7 +148,7 @@ const schemas = {
  movement:[["Movement Date","date",true],["Movement Type","select",["MTR","Midmile","WH to WH","Other"]],["Company","text"],["Material Name","text",true],["From Location","text",true],["To Location","text",true],["Dispatch Quantity","number",true],["Loaded Quantity","number"],["Received Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Invoice Number","text"],["Invoice Date","date"],["MTR Number","text"],["Vehicle Number","text"],["Loading Status","select",["Pending","Loading","Partially Loaded","Loaded","Dispatched","Received","Difference Reported"]],["Status","select",["Planned","In Transit","Partially Received","Received","Difference Reported"]],["Photo / Challan Drive Link","url"],["Remark","textarea"]],
  issues:[["Record Date","date",true],["Inward Item ID","text"],["Material Name","text",true],["Vendor Name","text"],["Category","select",["QC Rejected","Damaged","Expired","Near Expiry","Hold","Short / Excess","Vendor Return","Replacement"]],["Quantity","number",true],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Set","Ltr","Nos","Other"]],["Reason","textarea",true],["Action Taken","textarea"],["Return Date","date"],["Hold Cleared Date","date"],["Approval Given By","text"],["Approval Date","date"],["Photo / Video Drive Link","url"],["Remark","textarea"]],
  batches:[["Material Name","text",true],["Vendor Name","text"],["Batch Number","text",true],["Manufacturing Date","date"],["Expiry Date","date",true],["Received Quantity","number"],["Available Quantity","number"],["Unit","select",["Pcs","Kg","Box","Roll","Meter","Ltr","Other"]],["Warehouse Location","text"],["Inward Item ID","text"],["Photo / Label Drive Link","url"],["Remark","textarea"]],
- returnMaterials:[["Return Date","date",true],["Return From","select",["Site","O&M Department","Customer","Other"]],["Site ID","text"],["Material Category","select",["Module","Structure","Cable","Earthing","Electrical","Other"]],["Material Name","text",true],["Company / Make","text"],["Wattage","number"],["Original Serial Number","textarea"],["Return Quantity","number",true],["Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Return Reason","textarea",true],["Condition on Arrival","select",["Fresh","Damaged","Burnt","Defective","Incomplete","Other"]],["DRET ID","text"],["Replacement Done","select",["Yes","No","Pending"]],["Material Replacement Company","text"],["Replacement Wattage","number"],["Replacement Quantity","number"],["Replacement Serial Number","textarea"],["Replacement Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Replacement Date","date"],["Replacement Approved By","text"],["Return Material Status","select",["Fresh","Scrap","O&M Warehouse","Hold"]],["Hold Reason","textarea"],["Status Updated Date","date"],["Remarks","textarea"],["Photo / Document Link","url"]]
+ returnMaterials:[["Return Code","text"],["Return Date","date",true],["Return From","select",["Site","O&M Department","Customer","Other"]],["Site ID","text"],["Material Category","select",["Module","Structure","Cable","Earthing","Electrical","Other"]],["Material Name","text",true],["Company / Make","text"],["Wattage","number"],["Original Serial Number","textarea"],["Return Quantity","number",true],["Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Return Reason","textarea",true],["Condition on Arrival","select",["Fresh","Damaged","Burnt","Defective","Incomplete","Other"]],["DRET ID","text"],["Replacement Done","select",["Yes","No","Pending"]],["Material Replacement Company","text"],["Replacement Wattage","number"],["Replacement Quantity","number"],["Replacement Serial Number","textarea"],["Replacement Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Replacement Date","date"],["Replacement Approved By","text"],["Return Material Status","select",["Fresh","Scrap","O&M Warehouse","Hold"]],["Hold Reason","textarea"],["Status Updated Date","date"],["Remarks","textarea"],["Photo / Document Link","url"],["Last Updated","text"]]
 };
 function save(){
  localStorage.setItem(storeKey,JSON.stringify(state));
@@ -275,6 +275,8 @@ function openForm(kind, record=null){
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=value??"";}}
  else if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
  else if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
+ else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=todayISO();$('[name="Status Updated Date"]').value=todayISO();$('[name="Last Updated"]').value=new Date().toLocaleString("en-IN");}
+ if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
 }
@@ -356,17 +358,17 @@ function saveForm(e){
  if(duplicate){alert("Possible duplicate record found. Check the existing register.");return;}
  if(editingRecordId){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh the page and try again.");return;}
-  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};
+  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};if(bucket==="returnMaterials")updated["Last Updated"]=new Date().toLocaleString("en-IN");
   state[bucket][index]=updated;savedRecord=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
  }else{
-  const prefix={movement:"MOV",issues:"ISS",batches:"BAT"}[currentKind];
-  const record={id:uid(prefix),...data,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const prefix={movement:"MOV",issues:"ISS",batches:"BAT",returnMaterials:"RET"}[currentKind];
+  const now=new Date().toISOString();const record={id:uid(prefix),...data,...(bucket==="returnMaterials"?{"Return Code":data["Return Code"]||uid("RET"),"Last Updated":new Date().toLocaleString("en-IN")}:{ }),createdAt:now,updatedAt:now};
   state[bucket].unshift(record);savedRecord=record;log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
- save();if(bucket==="movement"&&savedRecord)syncSheetRecord(savedRecord,"movements");editingRecordId=null;$("#entryDialog").close();render();
+ save();if(bucket==="movement"&&savedRecord)syncSheetRecord(savedRecord,"movements");if(bucket==="returnMaterials"&&savedRecord)syncSheetRecord(savedRecord,"returnMaterials");editingRecordId=null;$("#entryDialog").close();render();
 }
 function monthOfRecord(bucket,record){
- const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date"}[bucket];
+ const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date",returnMaterials:"Return Date"}[bucket];
  const date=field?(record[field]||(bucket==="batches"?record["Expiry Date"]:"")):record.at;
  return String(date||"").slice(0,7);
 }
@@ -400,7 +402,7 @@ function exportMonthlyExcel(){
  XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
 }
 function exportCsv(selectedKind=null){
- const kinds=selectedKind?[selectedKind]:["inward","movements","issues","batches","activity"];
+ const kinds=selectedKind?[selectedKind]:["inward","movements","issues","batches","returnMaterials","activity"];
  const rows=[];
  for(const k of kinds){for(const r of state[k])rows.push({Register:k,...r});}
  if(!rows.length){alert("No data to export yet.");return;}
@@ -416,12 +418,13 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements")syncSheetRecord(record,bucket==="inward"?"inward":"movements","delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||bucket==="returnMaterials")syncSheetRecord(record,bucket==="inward"?"inward":bucket==="movements"?"movements":"returnMaterials","delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
 });
-$("#pageContent").addEventListener("input",e=>{if(e.target.id!=="filterTable")return;const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});});
+$("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}if(["returnSearch","returnMonth","returnMaterialCategory"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
+$("#pageContent").addEventListener("change",e=>{if(["returnMonth","returnMaterialCategory"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
 $("#entryForm").addEventListener("submit",saveForm);
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 $("#today").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
