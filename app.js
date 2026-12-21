@@ -51,7 +51,25 @@ onAuthStateChanged(auth, async user => {
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const storeKey = "qc-warehouse-portal-v1";
-const todayISO = () => new Date().toISOString().slice(0,10);
+const todayISO = () => {const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
+const DATE_FIELDS = new Set(["Inward Date","Invoice Date","Manufacturing Date","Expiry Date","Movement Date","Record Date","Return Date","Replacement Date","Status Updated Date","Inspection Date"]);
+function formatDateDisplay(value,withTime=false){
+ if(value===null||value===undefined||value==="")return "";
+ const s=String(value).trim();
+ const m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{2}):(\d{2}))?/);
+ if(m)return String(m[3]).padStart(2,"0")+"-"+String(m[2]).padStart(2,"0")+"-"+m[1]+(withTime&&m[4]?" "+m[4]+":"+m[5]:"");
+ const dmy=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+ if(dmy)return dmy[1].padStart(2,"0")+"-"+dmy[2].padStart(2,"0")+"-"+dmy[3];
+ return s;
+}
+function normalizeDateValue(value){
+ const s=String(value??"").trim();if(!s)return "";
+ let m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+ if(m)return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
+ m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+ if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+ return s;
+}
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"activity":[]}');
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const cloudBuckets = ["inward","inspections","movements","issues","batches","returnMaterials","activity"];
