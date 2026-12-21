@@ -482,7 +482,7 @@ function exportCsv(selectedKind=null){
 }
 document.addEventListener("click",e=>{
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
- const returnMode=e.target.closest("#returnIndividualMode");if(returnMode){renderReturnModuleRows();return;}const returnQty=e.target.closest("[name=\"Return Quantity\"]");if(returnQty&&currentKind==="returnMaterials"&&$("[name=\"Individual Mode\"]")?.value==="Yes"){renderReturnModuleRows();return;}const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
+ const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
  const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
 
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
@@ -496,7 +496,7 @@ document.addEventListener("click",e=>{
 });
 $("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
 $("#pageContent").addEventListener("change",e=>{if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
-$("#entryForm").addEventListener("change",e=>{if(e.target.name==="Replacement Done"&&currentKind==="returnMaterials"){const card=e.target.closest(".return-module-card");card?.querySelectorAll(".return-replacement-field").forEach(el=>el.hidden=e.target.value!=="Yes");}});$("#entryForm").addEventListener("submit",saveForm);
+$("#entryForm").addEventListener("change",e=>{if(currentKind==="returnMaterials"&&(e.target.id==="returnIndividualMode"||e.target.name==="Return Quantity")){renderReturnModuleRows();return;}if(e.target.name==="Replacement Done"&&currentKind==="returnMaterials"){const card=e.target.closest(".return-module-card");card?.querySelectorAll(".return-replacement-field").forEach(el=>el.hidden=e.target.value!=="Yes");}});$("#entryForm").addEventListener("submit",saveForm);
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 $("#today").textContent=formatDateDisplay(todayISO());
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
