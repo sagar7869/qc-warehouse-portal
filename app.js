@@ -327,7 +327,7 @@ function openForm(kind, record=null){
  let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} ${req?"required":""}>`;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
  }).join("");
- if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=value??"";}}
+ if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
  else if(kind==="movement"){$('[name="Movement Date"]').value=todayISO();}
  else if(kind==="issues"){$('[name="Record Date"]').value=todayISO();}
  else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=todayISO();$('[name="Status Updated Date"]').value=todayISO();$('[name="Last Updated"]').value=new Date().toISOString();}
@@ -338,12 +338,12 @@ function openForm(kind, record=null){
 function saveInwardForm(form){
  if(!form.reportValidity())return;
  const formData=new FormData(form),common={};
- for(const label of inwardCommonFields)common[label]=String(formData.get(label)||"").trim();
+ for(const label of inwardCommonFields)common[label]=DATE_FIELDS.has(label)?normalizeDateValue(formData.get(label)||""):String(formData.get(label)||"").trim();
  const items=[];
  for(const [name,value] of formData.entries()){
   const match=name.match(/^item(\d+)_(.+)$/);
   if(!match)continue;
-  const idx=Number(match[1]);items[idx]??={};items[idx][match[2]]=String(value??"").trim();
+  const idx=Number(match[1]);items[idx]??={};items[idx][match[2]]=DATE_FIELDS.has(match[2])?normalizeDateValue(value):String(value??"").trim();
  }
  const validItems=items.filter(x=>x&&String(x["Material Name"]||"").trim());
  if(!validItems.length){alert("Kam se kam ek Material Name bharna zaroori hai.");return;}
@@ -400,7 +400,7 @@ function saveInwardForm(form){
 function saveForm(e){
  if(e.submitter?.value==="cancel"){e.preventDefault();$("#entryDialog").close();editingRecordId=null;return;}
  e.preventDefault();const form=$("#entryForm");if(currentKind==="inward"){saveInwardForm(form);return;}if(!form.reportValidity())return;
- const data=Object.fromEntries(new FormData(form).entries());
+ const data=Object.fromEntries(new FormData(form).entries());for(const [key,value] of Object.entries(data)){if(DATE_FIELDS.has(key))data[key]=normalizeDateValue(value);}
  const bucket=currentKind;
  const normalized=value=>String(value??"").trim().toLowerCase();
  let savedRecord=null;
