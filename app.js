@@ -91,11 +91,47 @@ function sheetRecord(record,bucket="inward"){
  };
 }
 function syncSheetRecord(record,bucket="inward",action="upsert"){
- if(!record?.id)return;
+ if(!record?.id)return Promise.resolve();
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
- fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
+ return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
   .then(()=>console.info("Google Sheet sync request sent:",record.id,bucket,action))
-  .catch(error=>console.error("Google Sheet sync request failed:",record.id,error));
+  .catch(error=>{console.error("Google Sheet sync request failed:",record.id,error);throw error;});
+}
+async function reconcileReturnMaterialsWithSheet(){
+ try{
+  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=returnMaterials",{method:"GET",cache:"no-store"});
+  if(!response.ok)throw new Error("Return Material sheet read failed: "+response.status);
+  const result=await response.json();
+  if(!result.success)throw new Error(result.error||"Return Material sheet read failed.");
+  const sheetRows=Array.isArray(result.records)?result.records:[];
+  const cloudRows=state.returnMaterials||[];
+  const cloudById=new Map(cloudRows.map(r=>[String(r["Return Code"]||r.id),r]));
+  const sheetById=new Map(sheetRows.filter(r=>r["Return Code"]).map(r=>[String(r["Return Code"]),r]));
+  const merged=[];
+  for(const [id,sheetRow] of sheetById){
+   const cloud=cloudById.get(id);
+   const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
+   const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
+   if(cloud&&cloudTime>sheetTime){
+    await syncSheetRecord(cloud,"returnMaterials");
+    merged.push(cloud);
+   }else{
+    const record={...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||Date.now()).toISOString()};
+    merged.push(record);
+    await setDoc(doc(userRecordsRef(),id),{bucket:"returnMaterials",record});
+   }
+  }
+  for(const [id,cloud] of cloudById){
+   if(!sheetById.has(id)){
+    merged.push(cloud);
+    await syncSheetRecord(cloud,"returnMaterials");
+   }
+  }
+  state.returnMaterials=merged;
+  localStorage.setItem(storeKey,JSON.stringify(state));
+  if(document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
+  console.info("Return Material two-way sync completed:",merged.length);
+ }catch(error){console.warn("Return Material sheet reconciliation unavailable:",error);}
 }
 
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
@@ -136,7 +172,8 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  for (const bucket of ["inward","movements","returnMaterials"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
+  for (const bucket of ["inward","movements"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
+  await reconcileReturnMaterialsWithSheet();
   console.info("QC Portal Firestore sync ready for", user.uid);
 }
 let currentPage = "dashboard";
