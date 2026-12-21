@@ -14,3 +14,26 @@
 .auth-card p{color:var(--muted);font-size:13px}
 .auth-button{width:100%;margin-top:14px;padding:13px}
 .auth-message{min-height:20px;overflow-wrap:anywhere}
+
+/* Compact Return Material form */
+#entryDialog:has(.return-common-panel){width:min(980px,calc(100% - 24px));}
+#entryDialog:has(.return-common-panel) #dialogFields{display:block;padding:14px 18px 18px;max-height:calc(90vh - 135px);overflow:auto;}
+.return-common-panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;}
+.return-section-heading,.return-module-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;}
+.return-section-heading span,.return-module-title span{font-size:11px;color:var(--muted);}
+.return-common-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;}
+.return-common-grid .field{min-width:0;}
+.return-common-grid .field input,.return-common-grid .field select,.return-module-card .field input,.return-module-card .field select,.return-module-card .field textarea{padding:7px 9px;min-height:36px;font-size:12px;}
+.return-module-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;}
+.return-module-title{margin-bottom:9px;}
+.return-module-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;align-items:start;}
+.return-module-grid .field{min-width:0;}
+.return-module-grid .field label,.return-module-card .field label{font-size:10px;}
+.return-module-card .field textarea{min-height:38px;height:38px;resize:vertical;}
+.return-hold-fields,.return-replacement-fields,.return-module-remarks{margin-top:10px;padding:10px;background:#f7f9fb;border:1px solid var(--line);border-radius:9px;}
+.return-replacement-fields .return-module-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
+.return-module-remarks .field{max-width:100%;}
+.return-serial-field[hidden],.return-hold-fields[hidden],.return-replacement-fields[hidden]{display:none!important;}
+#entryDialog:has(.return-common-panel) .dialog-actions{padding:0 18px;}
+@media(max-width:850px){.return-common-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:520px){#entryDialog:has(.return-common-panel){width:calc(100% - 12px);max-height:94vh;}#entryDialog:has(.return-common-panel) #dialogFields{padding:10px;max-height:calc(94vh - 130px);}.return-common-grid,.return-module-grid,.return-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-module-card{padding:9px;}.return-module-card .field input,.return-module-card .field select{padding:6px 7px;font-size:11px;}}
