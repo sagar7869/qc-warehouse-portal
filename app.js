@@ -199,7 +199,7 @@ function dashboard(){
  <div class="module-grid">
  ${tile("＋","Daily Inward & QC Inspection","Invoice, material receipt and QC in one record","inward")}
  ${tile("⇄","Material Movement","MTR, Midmile and WH-to-WH","movement")}
- ${tile("⚑","Reject / Hold / Return","Damage, expiry, returns and approvals","issues")}
+ ${tile("↩","Return Material","Site, O&M and customer returns, replacement and status tracking","returnMaterials")}
  ${tile("◷","Batch & Expiry","MFG, expiry and 30-day watchlist","batches")}
  ${tile("▤","Reports & Appraisal","Monthly summaries and six-month export","reports")}
  ${tile("↺","Activity Log","Created and updated record history","activity")}
