@@ -292,7 +292,7 @@ function render(){
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
  const safe=escapeHTML(value??"");
- let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type}" value="${safe}" ${req?"required":""}>`;
+ let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} value="${type==="date"?formatDateDisplay(safe):safe}" ${req?"required":""}>`;
  const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
@@ -324,7 +324,7 @@ function openForm(kind, record=null){
  $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
  $("#dialogFields").innerHTML=schema.map(([label,type,extra])=>{
  let req=extra===true, opts=Array.isArray(extra)?extra:[];
- let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type}" ${req?"required":""}>`;
+ let input=type==="textarea"?`<textarea name="${label}" ${req?"required":""}></textarea>`:type==="select"?`<select name="${label}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input name="${label}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} ${req?"required":""}>`;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${label}${req?" *":""}</label>${input}</div>`;
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=value??"";}}
