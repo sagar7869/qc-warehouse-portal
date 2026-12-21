@@ -449,7 +449,7 @@ function exportMonthlyExcel(){
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(summary),"Summary");
  for(const k of kinds){
   const rows=filtered[k];
-  const data=rows.length?rows.map(r=>({...r})): [{Note:"No records for selected month"}];
+  const data=rows.length?rows.map(r=>Object.fromEntries(Object.entries(r).map(([key,value])=>[key,DATE_FIELDS.has(key)?formatDateDisplay(value):key==="Last Updated"||key==="at"?formatDateDisplay(value,true):value]))): [{Note:"No records for selected month"}];
   const ws=XLSX.utils.json_to_sheet(data);
   ws["!cols"]=Object.keys(data[0]).map(key=>({wch:Math.min(Math.max(key.length+4,14),32)}));
   XLSX.utils.book_append_sheet(wb,ws,labels[k].slice(0,31));
@@ -459,7 +459,7 @@ function exportMonthlyExcel(){
 function exportCsv(selectedKind=null){
  const kinds=selectedKind?[selectedKind]:["inward","movements","issues","batches","returnMaterials","activity"];
  const rows=[];
- for(const k of kinds){for(const r of state[k])rows.push({Register:k,...r});}
+ for(const k of kinds){for(const r of state[k]){const formatted=Object.fromEntries(Object.entries(r).map(([key,value])=>[key,DATE_FIELDS.has(key)?formatDateDisplay(value):key==="Last Updated"||key==="at"?formatDateDisplay(value,true):value]));rows.push({Register:k,...formatted});}}
  if(!rows.length){alert("No data to export yet.");return;}
  const keys=[...new Set(rows.flatMap(Object.keys))];
  const csv=[keys.join(","),...rows.map(r=>keys.map(k=>`"${String(r[k]??"").replace(/"/g,'""')}"`).join(","))].join("\r\n");
