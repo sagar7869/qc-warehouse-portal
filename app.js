@@ -141,7 +141,7 @@ async function reconcileSheetBucketWithPortal(bucket){
   if(!code||!serial)return row;
   const legacy=cloudRows.find(cloud=>String(cloud["Return Code"]||"").trim()===code&&String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial);
   return legacy?{...row,id:legacy.id,[idHeader]:legacy[idHeader]||legacy.id}:row;
- }):bucket==="structureReturns"?sheetRows.map(row=>({...row,Quantity:row.Quantity??row["Return Quantity"]??"", "Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
+ }):bucket==="structureReturns"?sheetRows.map(row=>({...row,"Material Category":"Structure",Quantity:row.Quantity??row["Return Quantity"]??"", "Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
  const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
  const merged=[];
  for(const [id,sheetRow] of sheetById){
