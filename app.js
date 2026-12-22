@@ -305,6 +305,9 @@ function updateReturnMaterialOptions(){const select=$("#returnMaterialName");if(
 function refreshReturnRegister(){const category=$("#returnMaterialCategory")?.value||"",moduleRows=category==="Structure"?[]:filteredReturnMaterials(),structureRows=filteredStructureReturns();const count=category==="Structure"?structureRows.length:category?moduleRows.length:moduleRows.length+structureRows.length;$("#returnCount").textContent=count+" records";const host=$("#returnRegisterTable");if(!host)return;if(category==="Structure"){host.innerHTML=tableFor("structureReturns",structureRows);}else if(category){host.innerHTML=tableFor("returnMaterials",moduleRows);}else{host.innerHTML=`<div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",moduleRows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",structureRows)}</div>`;}}
 function returnMaterialPage(){const rows=state.returnMaterials||[];return `<div class="welcome"><div><div class="eyebrow">RETURN REGISTER</div><h2>Return Material</h2><div class="muted">Track site, O&M and customer returns, replacement details, approvals and final material status.</div></div><div class="top-actions"><button class="secondary" data-return-sync>↻ Sync Sheet</button><button class="secondary" data-export-kind="returnMaterials">↓ Export register</button><button class="primary" data-add="returnMaterials">＋ Add return material</button></div></div><div class="panel"><div class="form-grid"><div class="field"><label>Month</label><input id="returnMonth" type="month"></div><div class="field"><label>Material Category</label><select id="returnMaterialCategory"><option value="">All categories</option><option>Module</option><option>Structure</option><option>Cable</option><option>Earthing</option><option>Electrical</option><option>Other</option></select></div><div class="field"><label>Material Name</label><select id="returnMaterialName"><option value="">All materials</option>${[...new Set(rows.map(r=>String(r["Material Name"]||"").trim()).filter(Boolean))].sort().map(n=>`<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("")}</select></div><div class="field"><label>Return Material Status</label><select id="returnStatus"><option value="">All statuses</option><option>Fresh</option><option>Scrap</option><option>O&amp;M Warehouse</option><option>Hold</option></select></div><div class="field full"><label>Search return records</label><input id="returnSearch" placeholder="Search Return Code, Site ID, serial number, material, DRET ID…"></div></div><div class="toolbar"><span class="tag" id="returnCount">${rows.length+(state.structureReturns||[]).length} records</span></div><div id="returnRegisterTable"><div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",rows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",state.structureReturns||[])}</div></div></div>`;}
 function render(){
+ // Preserve active register filters when background Firestore / Google Sheet sync refreshes the page.
+ const filterIds=currentPage==="returnMaterials"?["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus","returnSearch"]:currentPage==="inward"?["inwardDateFrom","inwardDateTo","inwardSourceFilter","inwardStageFilter","filterTable"]:[];
+ const savedFilters=Object.fromEntries(filterIds.map(id=>[id,$("#"+id)?.value??""]));
  document.querySelector(".app-shell")?.classList.toggle("return-material-page",currentPage==="returnMaterials");
  $("#pageTitle").textContent=pageNames[currentPage];
  const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
@@ -315,7 +318,13 @@ function render(){
  batches:()=>section("batches","Batch & expiry","Track batch number, manufacturing date, expiry date and available quantity.")
 }[currentPage]||dashboard)();
  $("#pageContent").innerHTML=content;
- $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
+ for(const [id,value] of Object.entries(savedFilters)){const el=$("#"+id);if(el)el.value=value;}
+ if(currentPage==="returnMaterials"){
+  updateReturnMaterialOptions();
+  const material=$("#returnMaterialName");if(material&&savedFilters.returnMaterialName)material.value=savedFilters.returnMaterialName;
+  refreshReturnRegister();
+ }else if(currentPage==="inward")refreshInwardRegister();
+ $(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
