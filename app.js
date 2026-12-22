@@ -378,49 +378,40 @@ function openReturnMaterialForm(record=null){
  $("#entryDialog").showModal();
 }
 function renderReturnModuleRows(existingRows=null){
- const host=$("#returnModuleRows");if(!host)return;
- const category=$('[name="Material Category"]')?.value||"";
- const previous=existingRows||[...host.querySelectorAll(".return-module-card")].map(card=>{const values={};card.querySelectorAll("[name]").forEach(el=>values[el.name]=el.value);return values;});
- const commonGrid=$(".return-common-grid");
- if(commonGrid)commonGrid.querySelectorAll(".field").forEach(field=>{
-  const label=field.querySelector("label")?.textContent?.trim()||"";
-  field.hidden=category==="Structure"&&["Individual module details?","Material Name","Company / Make","Wattage","Return Quantity","Unit","DRET ID"].includes(label);
-  const control=field.querySelector("input,select,textarea");
-  if(control&&["Return Date","Material Name","Return Quantity"].includes(label))control.required=!field.hidden;
- });
- if(category==="Structure"){
-  const items=["Column","Rafter","Purline","LA Stand","Jointer","Bracing"];
-  const old=previous.length?previous:[];
-  const selected=new Set(old.map(r=>r["Structure Item"]).filter(Boolean));
-  host.innerHTML='<section class="return-common-panel"><div class="return-section-heading"><b>Structure Return Details</b><span>Select required parts and enter size / item number for every piece.</span></div><div class="form-grid">'+
-   items.map(item=>{const rows=old.filter(r=>r["Structure Item"]===item);return '<div class="field full"><label><input type="checkbox" name="Structure Selected" value="'+item+'" '+(rows.length?"checked":"")+' style="width:auto;margin-right:8px">'+item+'</label><div class="form-grid"><div class="field"><label>Quantity</label><input type="number" min="1" name="Structure Qty '+item+'" value="'+(rows.length||"")+'" placeholder="Qty"></div><div class="field full"><label>Item Number / Size (one per line)</label><textarea name="Structure Sizes '+item+'" placeholder="Example: 1620&#10;1820">'+rows.map(r=>escapeHTML(r["Item Number / Size"]||"")).join("\n")+'</textarea></div></div></div>';}).join("")+
-  '<div class="field"><label>Unit</label><select name="Structure Unit"><option>Pcs</option><option>Nos</option></select></div><div class="field"><label>Defect Reason</label><textarea name="Defect Reason"></textarea></div><div class="field"><label>Condition on Arrival</label><textarea name="Condition on Arrival"></textarea></div><div class="field"><label>Replacement Done</label><select name="Replacement Done"><option>No</option><option>Yes</option><option>Pending</option></select></div><div class="field"><label>Replacement Company</label><input name="Replacement Company"></div><div class="field"><label>Replacement Item / Size</label><input name="Replacement Item / Size"></div><div class="field"><label>Replacement Quantity</label><input type="number" name="Replacement Quantity"></div><div class="field"><label>Replacement Unit</label><input name="Replacement Unit" value="Pcs"></div><div class="field"><label>Replacement Date</label><input name="Replacement Date" placeholder="DD-MM-YYYY"></div><div class="field"><label>Replacement Approved By</label><input name="Replacement Approved By"></div><div class="field"><label>Return Material Status</label><select name="Return Material Status"><option>Fresh</option><option>Scrap</option><option>O&amp;M Warehouse</option><option>Hold</option></select></div><div class="field"><label>Hold Reason</label><textarea name="Hold Reason"></textarea></div><div class="field"><label>Status Updated Date</label><input name="Status Updated Date" value="'+formatDateDisplay(todayISO())+'" placeholder="DD-MM-YYYY"></div><div class="field full"><label>Remarks</label><textarea name="Remarks"></textarea></div></div></section>';
-  return;
- }
- const individual=category==="Module"&&($('[name="Individual Mode"]')?.value==="Yes");
- const qty=individual?Math.min(500,Math.max(1,Number($('[name="Return Quantity"]').value)||1)):1;
+ const host=$("#returnModuleRows");if(!host)return;const category=$('[name="Material Category"]')?.value||"";
+ const previous=existingRows||[...host.querySelectorAll(".return-module-card,.structure-group-card")].map(card=>{const v={};card.querySelectorAll("[name]").forEach(el=>v[el.name]=el.value);return v;});
+ const grid=$(".return-common-grid");if(grid)grid.querySelectorAll(".field").forEach(f=>{const label=f.querySelector("label")?.textContent?.trim()||"",hide=category==="Structure"&&["Individual module details?","Material Name","Company / Make","Wattage","Return Quantity","Unit","DRET ID"].includes(label);f.hidden=hide;const c=f.querySelector("input,select,textarea");if(c&&["Return Date","Material Name","Return Quantity"].includes(label))c.required=!hide;});
+ if(category==="Structure"){const old=previous.length?previous:[{}];host.innerHTML='<section class="return-common-panel"><div class="return-section-heading"><b>Structure Return Groups</b><span>Same item aur same defect ko ek group mein rakhein. Defect alag ho to naya group add karein.</span></div><div id="structureGroupList">'+old.map((r,i)=>renderStructureGroupCard(i,r)).join("")+'</div><button type="button" class="secondary" id="addStructureGroup">＋ Add Item Group</button></section>';return;}
+ const individual=category==="Module"&&($('[name="Individual Mode"]')?.value==="Yes"),qty=individual?Math.min(500,Math.max(1,Number($('[name="Return Quantity"]').value)||1)):1;
  host.innerHTML=(category==="Module"?'<div class="field"><label>Individual module details?</label><select name="Individual Mode" id="returnIndividualMode"><option value="No" '+(!individual?"selected":"")+'>No – combined entry</option><option value="Yes" '+(individual?"selected":"")+'>Yes – module-wise entry</option></select></div>':"")+Array.from({length:qty},(_,i)=>returnModuleCard(i,previous[i]||{})).join("");
  host.querySelectorAll(".return-serial-field").forEach(el=>{el.hidden=category!=="Module";const input=el.querySelector("input,textarea");if(input)input.required=category==="Module";});
 }
+function renderStructureGroupCard(i,r={}){
+ const opts=["Column","Rafter","Purline","LA Stand","Jointer","Bracing","Other"],item=r["Structure Item"]||"";
+ const selected=opts.includes(item)?item:"Other",other=selected==="Other"&&item!=="Other"?item:"",yes=r["Replacement Done"]==="Yes",hold=r["Return Material Status"]==="Hold";
+ return '<section class="return-module-card structure-group-card" data-structure-group="'+i+'"><div class="return-module-title"><b>Item Group '+(i+1)+'</b><button type="button" class="secondary small" data-remove-structure-group="'+i+'">Remove Group</button></div><div class="return-module-grid">'+
+ '<div class="field"><label>Structure Item *</label><select name="Structure Item '+i+'" required><option value="">Select item…</option>'+opts.map(x=>'<option '+(selected===x?"selected":"")+'>'+x+'</option>').join("")+'</select></div>'+
+ '<div class="field structure-other-field" '+(selected==="Other"?"":"hidden")+'><label>Other Item Name *</label><input name="Structure Other '+i+'" value="'+escapeHTML(other)+'" '+(selected==="Other"?"required":"")+'></div>'+
+ '<div class="field"><label>Company / Make</label><input name="Structure Company '+i+'" value="'+escapeHTML(r["Company / Make"]||"")+'"></div>'+
+ '<div class="field"><label>Item Number / Size</label><input name="Structure Size '+i+'" value="'+escapeHTML(r["Item Number / Size"]||"")+'" placeholder="e.g. 1620 / 1820"></div>'+
+ '<div class="field"><label>Return Quantity *</label><input type="number" min="1" name="Structure Qty '+i+'" value="'+escapeHTML(r["Return Quantity"]??r.Quantity??"1")+'" required></div>'+
+ '<div class="field"><label>Unit</label><select name="Structure Unit '+i+'">'+["Pcs","Nos","Set"].map(x=>'<option '+((r.Unit||"Pcs")===x?"selected":"")+'>'+x+'</option>').join("")+'</select></div>'+
+ '<div class="field full"><label>Defect Reason *</label><textarea name="Structure Defect '+i+'" required>'+escapeHTML(r["Defect Reason"]||"")+'</textarea></div>'+
+ '<div class="field full"><label>Condition on Arrival</label><textarea name="Structure Condition '+i+'">'+escapeHTML(r["Condition on Arrival"]||"")+'</textarea></div>'+
+ '<div class="field"><label>Replacement Done</label><select name="Structure Replacement Done '+i+'"><option '+(!yes?"selected":"")+' value="No">No</option><option '+(yes?"selected":"")+' value="Yes">Yes</option><option '+(r["Replacement Done"]==="Pending"?"selected":"")+' value="Pending">Pending</option></select></div>'+
+ '<div class="structure-replacement-fields" '+(yes?"":"hidden")+'><div class="return-module-grid"><div class="field"><label>Replacement Company</label><input name="Structure Replacement Company '+i+'" value="'+escapeHTML(r["Replacement Company"]||"")+'"></div><div class="field"><label>Replacement Item / Size</label><input name="Structure Replacement Item '+i+'" value="'+escapeHTML(r["Replacement Item / Size"]||"")+'"></div><div class="field"><label>Replacement Quantity</label><input type="number" min="0" name="Structure Replacement Qty '+i+'" value="'+escapeHTML(r["Replacement Quantity"]||"")+'"></div><div class="field"><label>Replacement Unit</label><input name="Structure Replacement Unit '+i+'" value="'+escapeHTML(r["Replacement Unit"]||"Pcs")+'"></div><div class="field"><label>Replacement Date</label><input name="Structure Replacement Date '+i+'" value="'+escapeHTML(formatDateDisplay(r["Replacement Date"]||""))+'" placeholder="DD-MM-YYYY"></div><div class="field"><label>Replacement Approved By</label><input name="Structure Replacement Approved '+i+'" value="'+escapeHTML(r["Replacement Approved By"]||"")+'"></div></div></div>'+
+ '<div class="field"><label>Return Material Status</label><select name="Structure Status '+i+'">'+["Fresh","Scrap","O&M Warehouse","Hold"].map(x=>'<option '+((r["Return Material Status"]||"Fresh")===x?"selected":"")+'>'+x+'</option>').join("")+'</select></div>'+
+ '<div class="field structure-hold-field" '+(hold?"":"hidden")+'><label>Hold Reason *</label><textarea name="Structure Hold Reason '+i+'" '+(hold?"required":"")+'>'+escapeHTML(r["Hold Reason"]||"")+'</textarea></div>'+
+ '<div class="field"><label>Status Updated Date</label><input name="Structure Status Date '+i+'" value="'+escapeHTML(formatDateDisplay(r["Status Updated Date"]||todayISO()))+'" placeholder="DD-MM-YYYY"></div><div class="field full"><label>Remarks</label><textarea name="Structure Remarks '+i+'">'+escapeHTML(r.Remarks||"")+'</textarea></div></div></section>';
+}
 function saveStructureReturnForm(form){
- if(!form.reportValidity())return;
- const data={};for(const [key,value] of new FormData(form).entries())data[key]=DATE_FIELDS.has(key)?normalizeDateValue(value):String(value).trim();
- const common={};["Return Code","Return Date","Return From","Site ID","Material Category","Photo / Document Link"].forEach(k=>common[k]=data[k]||"");
- const items=["Column","Rafter","Purline","LA Stand","Jointer","Bracing"],records=[],now=new Date().toISOString();
- for(const item of items){
-  if(!form.querySelector('[name="Structure Selected"][value="'+item+'"]')?.checked)continue;
-  const qty=Number(data["Structure Qty "+item])||0;
-  const sizes=String(data["Structure Sizes "+item]||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  if(qty<1||sizes.length!==qty){alert(item+": quantity aur Item Number / Size ki lines match honi chahiye.");return;}
-  for(const size of sizes){
-   const id=uid("STR");
-   const record={...common,"Structure Item":item,"Item Number / Size":size,"Unit":data["Structure Unit"]||"Pcs","Defect Reason":data["Defect Reason"]||"","Condition on Arrival":data["Condition on Arrival"]||"","Replacement Done":data["Replacement Done"]||"No","Replacement Company":data["Replacement Company"]||"","Replacement Item / Size":data["Replacement Item / Size"]||"","Replacement Quantity":data["Replacement Quantity"]||"","Replacement Unit":data["Replacement Unit"]||"","Replacement Date":data["Replacement Date"]||"","Replacement Approved By":data["Replacement Approved By"]||"","Return Material Status":data["Return Material Status"]||"Fresh","Hold Reason":data["Return Material Status"]==="Hold"?(data["Hold Reason"]||""):"","Status Updated Date":data["Status Updated Date"]||todayISO(),"Remarks":data["Remarks"]||"","Last Updated":now,id,"Structure Record ID":id,createdAt:now,updatedAt:now};
-   records.push(record);
-  }
+ if(!form.reportValidity())return;const common={};["Return Code","Return Date","Return From","Site ID","Material Category","Photo / Document Link"].forEach(k=>common[k]=form.elements.namedItem(k)?.value||"");
+ const cards=[...form.querySelectorAll(".structure-group-card")],records=[],now=new Date().toISOString();if(!cards.length){alert("Add at least one Structure Item Group.");return;}
+ for(const card of cards){const i=card.dataset.structureGroup,get=n=>card.querySelector('[name="'+n+'"]')?.value?.trim()||"",chosen=get("Structure Item "+i),item=chosen==="Other"?get("Structure Other "+i):chosen,qty=Number(get("Structure Qty "+i)),status=get("Structure Status "+i),replacement=get("Structure Replacement Done "+i);
+  if(!item||qty<1){alert("Har group mein item name aur valid quantity required hai.");return;}if(!get("Structure Defect "+i)){alert("Har group ka Defect Reason bharna zaroori hai.");return;}if(status==="Hold"&&!get("Structure Hold Reason "+i)){alert("Hold status ke liye Hold Reason bharna zaroori hai.");return;}
+  const id=uid("STR");records.push({...common,"Structure Item":item,"Company / Make":get("Structure Company "+i),"Item Number / Size":get("Structure Size "+i),"Return Quantity":qty,"Quantity":qty,"Unit":get("Structure Unit "+i),"Defect Reason":get("Structure Defect "+i),"Condition on Arrival":get("Structure Condition "+i),"Replacement Done":replacement,"Replacement Company":replacement==="Yes"?get("Structure Replacement Company "+i):"","Replacement Item / Size":replacement==="Yes"?get("Structure Replacement Item "+i):"","Replacement Quantity":replacement==="Yes"?get("Structure Replacement Qty "+i):"","Replacement Unit":replacement==="Yes"?get("Structure Replacement Unit "+i):"","Replacement Date":replacement==="Yes"?normalizeDateValue(get("Structure Replacement Date "+i)):"","Replacement Approved By":replacement==="Yes"?get("Structure Replacement Approved "+i):"","Return Material Status":status,"Hold Reason":status==="Hold"?get("Structure Hold Reason "+i):"","Status Updated Date":normalizeDateValue(get("Structure Status Date "+i))||todayISO(),"Remarks":get("Structure Remarks "+i),"Last Updated":now,id,"Structure Record ID":id,createdAt:now,updatedAt:now});
  }
- if(!records.length){alert("Kam se kam ek structure item select karein.");return;}
- records.forEach(r=>state.structureReturns.unshift(r));
- save();records.forEach(r=>syncSheetRecord(r,"structureReturns"));editingRecordId=null;$("#entryDialog").close();render();
+ records.forEach(r=>state.structureReturns.unshift(r));save();records.forEach(r=>syncSheetRecord(r,"structureReturns"));editingRecordId=null;$("#entryDialog").close();render();
 }
 function saveReturnMaterialForm(form){
  if($('[name="Material Category"]')?.value==="Structure"){saveStructureReturnForm(form);return;}
@@ -627,6 +618,8 @@ function exportCsv(selectedKind=null){
 }
 document.addEventListener("click",e=>{
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
+ const addStructure=e.target.closest("#addStructureGroup");if(addStructure){const list=$("#structureGroupList");list.insertAdjacentHTML("beforeend",renderStructureGroupCard(list.querySelectorAll(".structure-group-card").length,{}));return;}
+ const removeStructure=e.target.closest("[data-remove-structure-group]");if(removeStructure){removeStructure.closest(".structure-group-card")?.remove();[...$("#structureGroupList").querySelectorAll(".structure-group-card")].forEach((card,i)=>{card.dataset.structureGroup=i;card.querySelector(".return-module-title b").textContent="Item Group "+(i+1);card.querySelectorAll("[name]").forEach(el=>el.name=el.name.replace(/ \\d+$/," "+i));card.querySelector("[data-remove-structure-group]")?.setAttribute("data-remove-structure-group",i);});return;}
  const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
  const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
 
@@ -643,6 +636,9 @@ $("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){c
 $("#pageContent").addEventListener("change",e=>{if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id)){const rows=filteredReturnMaterials();$("#returnCount").textContent=rows.length+" records";$("#returnRegisterTable").innerHTML=tableFor("returnMaterials",rows);}});
 $("#entryForm").addEventListener("change",e=>{
  if(currentKind!=="returnMaterials")return;
+ if(e.target.name.startsWith("Structure Item ")){const card=e.target.closest(".structure-group-card"),box=card?.querySelector(".structure-other-field"),input=box?.querySelector("input");if(box){box.hidden=e.target.value!=="Other";if(input){input.required=e.target.value==="Other";if(e.target.value!=="Other")input.value="";}}}
+ if(e.target.name.startsWith("Structure Replacement Done ")){const box=e.target.closest(".structure-group-card")?.querySelector(".structure-replacement-fields");if(box)box.hidden=e.target.value!=="Yes";}
+ if(e.target.name.startsWith("Structure Status ")){const card=e.target.closest(".structure-group-card"),box=card?.querySelector(".structure-hold-field"),input=box?.querySelector("textarea");if(box)box.hidden=e.target.value!=="Hold";if(input){input.required=e.target.value==="Hold";if(e.target.value!=="Hold")input.value="";}}
  if(e.target.id==="returnIndividualMode"||e.target.name==="Return Quantity"){renderReturnModuleRows();return;}
  if(e.target.name==="Material Category"){renderReturnModuleRows();return;}
  if(e.target.name==="Replacement Done"){const card=e.target.closest(".return-module-card"),box=card?.querySelector(".return-replacement-fields");if(box)box.hidden=e.target.value!=="Yes";if(e.target.value!=="Yes")card?.querySelectorAll(".return-replacement-fields input,.return-replacement-fields select,.return-replacement-fields textarea").forEach(el=>el.value="");}
