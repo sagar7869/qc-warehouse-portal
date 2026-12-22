@@ -37,3 +37,6 @@
 #entryDialog:has(.return-common-panel) .dialog-actions{padding:0 18px;}
 @media(max-width:850px){.return-common-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:520px){#entryDialog:has(.return-common-panel){width:calc(100% - 12px);max-height:94vh;}#entryDialog:has(.return-common-panel) #dialogFields{padding:10px;max-height:calc(94vh - 130px);}.return-common-grid,.return-module-grid,.return-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-module-card{padding:9px;}.return-module-card .field input,.return-module-card .field select{padding:6px 7px;font-size:11px;}}
+
+/* Keep dynamically hidden form fields hidden even when .field uses display:grid. */
+.field[hidden]{display:none!important}
