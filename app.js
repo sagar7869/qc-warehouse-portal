@@ -78,6 +78,7 @@ const cloudBuckets = ["inward","inspections","movements","issues","batches",...S
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
 function sheetRecord(record,bucket="inward"){
  if(bucket==="returnMaterials") return {"Return Code":record["Return Code"]||record.id,"Module Record ID":record["Module Record ID"]||record.id,"Return Date":record["Return Date"]||"","Return From":record["Return From"]||"","Site ID":record["Site ID"]||"","Material Category":record["Material Category"]||"","Material Name":record["Material Name"]||"","Company / Make":record["Company / Make"]||"","Wattage":record["Wattage"]||"","Original Serial Number":record["Original Serial Number"]||"","Return Quantity":record["Return Quantity"]||"","Unit":record["Unit"]||"","Return Reason":record["Return Reason"]||"","Condition on Arrival":record["Condition on Arrival"]||"","DRET ID":record["DRET ID"]||"","Replacement Done":record["Replacement Done"]||"","Material Replacement Company":record["Material Replacement Company"]||"","Replacement Wattage":record["Replacement Wattage"]||"","Replacement Quantity":record["Replacement Quantity"]||"","Replacement Serial Number":record["Replacement Serial Number"]||"","Replacement Unit":record["Replacement Unit"]||"","Replacement Date":record["Replacement Date"]||"","Replacement Approved By":record["Replacement Approved By"]||"","Return Material Status":record["Return Material Status"]||"","Hold Reason":record["Hold Reason"]||"","Status Updated Date":record["Status Updated Date"]||"","Remarks":record["Remarks"]||"","Photo / Document Link":record["Photo / Document Link"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString()};
+ if(bucket==="structureReturns") return {"Return Code":record["Return Code"]||"","Return Date":record["Return Date"]||"","Return From":record["Return From"]||"","Site ID":record["Site ID"]||"","Structure Item":record["Structure Item"]||"","Company / Make":record["Company / Make"]||"","Item Number / Size":record["Item Number / Size"]||"","Quantity":record["Quantity"]??record["Return Quantity"]??"","Unit":record["Unit"]||"","Defect Reason":record["Defect Reason"]||"","Condition on Arrival":record["Condition on Arrival"]||"","Replacement Done":record["Replacement Done"]||"","Replacement Company":record["Replacement Company"]||"","Replacement Item / Size":record["Replacement Item / Size"]||"","Replacement Quantity":record["Replacement Quantity"]||"","Replacement Unit":record["Replacement Unit"]||"","Replacement Date":record["Replacement Date"]||"","Replacement Approved By":record["Replacement Approved By"]||"","Return Material Status":record["Return Material Status"]||"","Hold Reason":record["Hold Reason"]||"","Status Updated Date":record["Status Updated Date"]||"","Remarks":record["Remarks"]||"","Photo / Document Link":record["Photo / Document Link"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString(),"Structure Record ID":record["Structure Record ID"]||record.id};
  if(RETURN_SHEET_ID_HEADERS[bucket]){
   const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
   return {...record,[idHeader]:record[idHeader]||record.id,"Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString()};
@@ -140,7 +141,7 @@ async function reconcileSheetBucketWithPortal(bucket){
   if(!code||!serial)return row;
   const legacy=cloudRows.find(cloud=>String(cloud["Return Code"]||"").trim()===code&&String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial);
   return legacy?{...row,id:legacy.id,[idHeader]:legacy[idHeader]||legacy.id}:row;
- }):sheetRows;
+ }):bucket==="structureReturns"?sheetRows.map(row=>({...row,Quantity:row.Quantity??row["Return Quantity"]??"", "Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
  const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
  const merged=[];
  for(const [id,sheetRow] of sheetById){
@@ -167,8 +168,12 @@ async function reconcileSheetBucketWithPortal(bucket){
  return merged.length;
 }
 async function reconcileReturnMaterialsWithSheet(){
- try{return await reconcileSheetBucketWithPortal("returnMaterials");}
- catch(error){console.warn("Return Material two-way sync unavailable:",error);return null;}
+ const results={};
+ for(const bucket of SHEET_TWO_WAY_BUCKETS){
+  try{results[bucket]=await reconcileSheetBucketWithPortal(bucket);}
+  catch(error){console.warn("Return sheet two-way sync unavailable:",bucket,error);results[bucket]=null;}
+ }
+ return results;
 }
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
@@ -286,7 +291,7 @@ const columns={inward:["ID","Invoice Group ID","Inward Date","Source Type","Comp
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
  const cols=columns[kind]||Object.keys(rows[0]);
- const canEdit = ["inward","movements","issues","batches","returnMaterials"].includes(kind);
+ const canEdit = ["inward","movements","issues","batches","returnMaterials","structureReturns"].includes(kind);
  return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map((r,rowIndex)=>`<tr data-record-index="${rowIndex}">${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(formatDateDisplay(r[c],true)):DATE_FIELDS.has(c)?escapeHTML(formatDateDisplay(r[c])):c==="Last Updated"?escapeHTML(formatDateDisplay(r[c],true)):c==="Invoice Group ID"?escapeHTML(r.invoiceGroupId||"Legacy"):c==="QC History"?((r.inspectionHistory||[]).length?escapeHTML((r.inspectionHistory||[]).map(h=>`${formatDateDisplay(h["Inspection Date"])||"date n/a"} – ${h["Inspection Stage"]||"QC"}: ${h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0} checked, ${h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0} rejected`).join(" | ")):"—"):c==="Reject Qty"?escapeHTML(r["Defective Quantity"]??"—"):kind==="returnMaterials"&&["Original Serial Number","Return Reason","Condition on Arrival","Replacement Serial Number"].includes(c)?escapeHTML(r[c]??"—").replace(/\r?\n/g,"<br>"):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(formatDateDisplay(date))} · ${expiryLabel(days)}</span>`;}
@@ -367,7 +372,7 @@ function returnModuleCard(index,record={}){
 }
 function openReturnMaterialForm(record=null){
  currentKind="returnMaterials";editingRecordId=record?.id||null;
- $("#dialogTitle").textContent=record?"Edit module record":"New return material";
+ $("#dialogTitle").textContent=record?(record["Material Category"]==="Structure"?"Edit structure return group":"Edit module record"):"New return material";
  const common=record||{},isIndividual=!!(record?.["Module Record ID"]||record?.id?.includes("-M"));
  $("#dialogFields").innerHTML='<section class="return-common-panel"><div class="return-section-heading"><b>Return details</b><span>Common information</span></div><div class="return-common-grid">'+
  returnCommonFields.map(k=>returnFieldHTML(k,common[k]??(k==="Return Date"?todayISO():k==="Return Quantity"?"1":""),["Return Date","Material Name","Return Quantity"].includes(k))).join("")+
@@ -411,7 +416,9 @@ function saveStructureReturnForm(form){
   if(!item||qty<1){alert("Har group mein item name aur valid quantity required hai.");return;}if(!get("Structure Defect "+i)){alert("Har group ka Defect Reason bharna zaroori hai.");return;}if(status==="Hold"&&!get("Structure Hold Reason "+i)){alert("Hold status ke liye Hold Reason bharna zaroori hai.");return;}
   const id=uid("STR");records.push({...common,"Structure Item":item,"Company / Make":get("Structure Company "+i),"Item Number / Size":get("Structure Size "+i),"Return Quantity":qty,"Quantity":qty,"Unit":get("Structure Unit "+i),"Defect Reason":get("Structure Defect "+i),"Condition on Arrival":get("Structure Condition "+i),"Replacement Done":replacement,"Replacement Company":replacement==="Yes"?get("Structure Replacement Company "+i):"","Replacement Item / Size":replacement==="Yes"?get("Structure Replacement Item "+i):"","Replacement Quantity":replacement==="Yes"?get("Structure Replacement Qty "+i):"","Replacement Unit":replacement==="Yes"?get("Structure Replacement Unit "+i):"","Replacement Date":replacement==="Yes"?normalizeDateValue(get("Structure Replacement Date "+i)):"","Replacement Approved By":replacement==="Yes"?get("Structure Replacement Approved "+i):"","Return Material Status":status,"Hold Reason":status==="Hold"?get("Structure Hold Reason "+i):"","Status Updated Date":normalizeDateValue(get("Structure Status Date "+i))||todayISO(),"Remarks":get("Structure Remarks "+i),"Last Updated":now,id,"Structure Record ID":id,createdAt:now,updatedAt:now});
  }
- records.forEach(r=>state.structureReturns.unshift(r));save();records.forEach(r=>syncSheetRecord(r,"structureReturns"));editingRecordId=null;$("#entryDialog").close();render();
+ if(editingRecordId){const index=state.structureReturns.findIndex(r=>r.id===editingRecordId);if(index<0){alert("Structure record nahi mila. Refresh karke try karein.");return;}const previous=state.structureReturns[index];records[0]={...previous,...records[0],id:editingRecordId,"Structure Record ID":previous["Structure Record ID"]||editingRecordId,createdAt:previous.createdAt||now};state.structureReturns[index]=records[0];log("UPDATED","structureReturns",editingRecordId,records[0]["Structure Item"]||"Structure");}
+ else records.forEach(r=>{state.structureReturns.unshift(r);log("CREATED","structureReturns",r.id,r["Structure Item"]||"Structure");});
+ save();records.forEach(r=>syncSheetRecord(r,"structureReturns"));editingRecordId=null;$("#entryDialog").close();render();
 }
 function saveReturnMaterialForm(form){
  if($('[name="Material Category"]')?.value==="Structure"){saveStructureReturnForm(form);return;}
@@ -626,7 +633,7 @@ document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){currentPage=nav.dataset.page;$("#sidebar").classList.remove("open");render();return;}
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
- const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches",returnMaterials:"returnMaterials"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
+ const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches",returnMaterials:"returnMaterials",structureReturns:"returnMaterials"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
  const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))syncSheetRecord(record,bucket,"delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
