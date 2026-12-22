@@ -70,12 +70,18 @@ function normalizeDateValue(value){
  if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
  return s;
 }
-let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"activity":[]}');
+let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"activity":[]}');
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
-const cloudBuckets = ["inward","inspections","movements","issues","batches","returnMaterials","activity"];
+const SHEET_TWO_WAY_BUCKETS = ["returnMaterials","structureReturns","otherMaterialReturns"];
+const RETURN_SHEET_ID_HEADERS = {returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID"};
+const cloudBuckets = ["inward","inspections","movements","issues","batches",...SHEET_TWO_WAY_BUCKETS,"activity"];
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
 function sheetRecord(record,bucket="inward"){
  if(bucket==="returnMaterials") return {"Return Code":record["Return Code"]||record.id,"Module Record ID":record["Module Record ID"]||record.id,"Return Date":record["Return Date"]||"","Return From":record["Return From"]||"","Site ID":record["Site ID"]||"","Material Category":record["Material Category"]||"","Material Name":record["Material Name"]||"","Company / Make":record["Company / Make"]||"","Wattage":record["Wattage"]||"","Original Serial Number":record["Original Serial Number"]||"","Return Quantity":record["Return Quantity"]||"","Unit":record["Unit"]||"","Return Reason":record["Return Reason"]||"","Condition on Arrival":record["Condition on Arrival"]||"","DRET ID":record["DRET ID"]||"","Replacement Done":record["Replacement Done"]||"","Material Replacement Company":record["Material Replacement Company"]||"","Replacement Wattage":record["Replacement Wattage"]||"","Replacement Quantity":record["Replacement Quantity"]||"","Replacement Serial Number":record["Replacement Serial Number"]||"","Replacement Unit":record["Replacement Unit"]||"","Replacement Date":record["Replacement Date"]||"","Replacement Approved By":record["Replacement Approved By"]||"","Return Material Status":record["Return Material Status"]||"","Hold Reason":record["Hold Reason"]||"","Status Updated Date":record["Status Updated Date"]||"","Remarks":record["Remarks"]||"","Photo / Document Link":record["Photo / Document Link"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString()};
+ if(RETURN_SHEET_ID_HEADERS[bucket]){
+  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
+  return {...record,[idHeader]:record[idHeader]||record.id,"Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString()};
+ }
  const latest=(record.inspectionHistory||[]).slice(-1)[0]||{};
  const inward=bucket==="inward";
  return {
@@ -115,7 +121,6 @@ function syncSheetRecord(record,bucket="inward",action="upsert"){
   .then(()=>console.info("Google Sheet sync request sent:",record.id,bucket,action))
   .catch(error=>{console.error("Google Sheet sync request failed:",record.id,error);throw error;});
 }
-const SHEET_TWO_WAY_BUCKETS = ["returnMaterials"];
 async function reconcileSheetBucketWithPortal(bucket){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket)) throw new Error("Sheet sync bucket is not enabled: "+bucket);
  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket),{method:"GET",cache:"no-store"});
@@ -124,7 +129,7 @@ async function reconcileSheetBucketWithPortal(bucket){
  if(!result.success)throw new Error(result.error||"Google Sheet read failed.");
  const sheetRows=Array.isArray(result.records)?result.records:[];
  const cloudRows=state[bucket]||[];
- const idHeader=bucket==="returnMaterials"?"Module Record ID":null;
+ const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||"").trim();
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
  const sheetById=new Map(sheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
@@ -195,7 +200,7 @@ async function initializeCloud(user){
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
   for (const bucket of ["inward","movements"]) for (const record of state[bucket]||[]) syncSheetRecord(record,bucket);
-  await reconcileReturnMaterialsWithSheet();
+  for(const bucket of SHEET_TWO_WAY_BUCKETS) await reconcileSheetBucketWithPortal(bucket).catch(error=>console.warn("Sheet sync unavailable:",bucket,error));
   console.info("QC Portal Firestore sync ready for", user.uid);
 }
 let currentPage = "dashboard";
@@ -582,7 +587,7 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",issues:"issues",batches:"batches",returnMaterials:"returnMaterials"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||bucket==="returnMaterials")syncSheetRecord(record,bucket==="inward"?"inward":bucket==="movements"?"movements":"returnMaterials","delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))syncSheetRecord(record,bucket,"delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
