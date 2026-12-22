@@ -39,7 +39,14 @@
 @media(max-width:520px){#entryDialog:has(.return-common-panel){width:calc(100% - 12px);max-height:94vh;}#entryDialog:has(.return-common-panel) #dialogFields{padding:10px;max-height:calc(94vh - 130px);}.return-common-grid,.return-module-grid,.return-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.return-module-card{padding:9px;}.return-module-card .field input,.return-module-card .field select{padding:6px 7px;font-size:11px;}}
 
 /* Keep dynamically hidden form fields hidden even when .field uses display:grid. */
-.field[hidden]{display:none!important}
+.field[hidden],#returnModuleRows[hidden]{display:none!important}
+.return-category-selector{position:relative;}
+.return-category-selector select{border:1.5px solid var(--primary,#2563eb);background:#f7faff;font-weight:600;min-height:42px;}
+.return-after-category{animation:returnFieldReveal .22s ease-out;}
+@keyframes returnFieldReveal{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+#returnModuleRows:not([hidden]){margin-top:12px;}
+.return-common-grid .return-category-selector{grid-column:1/-1;max-width:420px;}
+@media(max-width:520px){.return-common-grid .return-category-selector{max-width:none;}}
 
 /* Structure replacement fields: keep them grouped and clearly separated. */
 .structure-replacement-fields{margin-top:10px;padding:12px;background:#f7f9fb;border:1px solid var(--line);border-radius:9px;}
