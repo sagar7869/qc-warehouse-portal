@@ -1,4 +1,4 @@
-const CACHE="qc-warehouse-portal-v52";
+const CACHE="qc-warehouse-portal-v53";
 const FILES=["./","./index.html","./styles.css","./app.js","./config.js","./manifest.webmanifest"];
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting()));
