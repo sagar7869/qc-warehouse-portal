@@ -649,7 +649,7 @@ function exportRegisterExcel(kind){
    const ws=window.XLSX.utils.aoa_to_sheet(matrix);
    ws["!cols"]=headers.map(key=>({wch:Math.min(Math.max(key.length+4,14),36)}));
    ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
-   const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,"QC Daily Inward & Inspection Register");
+   const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,"QC Daily Inward");
    window.XLSX.writeFile(wb,filename);return;
   }
   if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
