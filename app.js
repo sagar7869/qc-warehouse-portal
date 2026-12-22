@@ -12,18 +12,17 @@ const authScreen = document.getElementById("authScreen");
 const signInButton = document.getElementById("googleSignIn");
 const authMessage = document.getElementById("authMessage");
 
-onAuthStateChanged(auth, async user => {
+onAuthStateChanged(auth, user => {
   if (user) {
     authScreen.hidden = true;
     document.querySelector(".app-shell")?.classList.add("authenticated");
     console.info("QC Portal signed in:", user.uid, user.email);
-    try {
-      await initializeCloud(user);
-      render();
-    } catch (error) {
+    // Open the workspace immediately; cloud and Google Sheet sync continue in the background.
+    render();
+    initializeCloud(user).catch(error => {
       console.error("Firestore connection failed:", error);
-      alert("Google login successful, but Firestore connection failed: " + (error.message || error.code || "Unknown error")); render();
-    }
+      alert("Workspace opened, but cloud sync failed: " + (error.message || error.code || "Unknown error"));
+    });
   } else {
     if (cloudUnsubscribe) cloudUnsubscribe();
     cloudUnsubscribe = null; cloudUser = null; cloudReady = false;
