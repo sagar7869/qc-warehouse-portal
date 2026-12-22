@@ -48,3 +48,59 @@
 .structure-replacement-fields .field label{font-size:10px;}
 .structure-replacement-fields .field input,.structure-replacement-fields .field select{padding:7px 9px;min-height:36px;font-size:12px;}
 @media(max-width:850px){.structure-replacement-fields .return-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Keep Structure replacement inputs in their own full-width section. */
+.structure-group-card>.return-module-grid>.structure-replacement-fields{
+  grid-column:1/-1;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  display:block;
+  margin:8px 0 12px;
+  padding:14px;
+  background:#f5f8fc;
+  border:1px solid #cfd9e6;
+  border-radius:10px;
+}
+.structure-group-card .structure-replacement-heading{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:5px 12px;
+  margin-bottom:12px;
+  padding-bottom:9px;
+  border-bottom:1px solid #dbe3ec;
+  color:var(--text);
+  font-size:13px;
+}
+.structure-group-card .structure-replacement-heading span{
+  color:var(--muted);
+  font-size:11px;
+  font-weight:400;
+}
+.structure-group-card .structure-replacement-fields>.return-module-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  width:100%;
+  min-width:0;
+}
+.structure-group-card .structure-replacement-fields .field{
+  min-width:0;
+}
+.structure-group-card .structure-replacement-fields[hidden]{
+  display:none!important;
+}
+@media(max-width:850px){
+  .structure-group-card .structure-replacement-fields>.return-module-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+@media(max-width:520px){
+  .structure-group-card .structure-replacement-fields{
+    padding:10px;
+  }
+  .structure-group-card .structure-replacement-fields>.return-module-grid{
+    grid-template-columns:minmax(0,1fr);
+  }
+}
