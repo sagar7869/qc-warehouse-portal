@@ -114,3 +114,24 @@
 
 /* Return Material has its own page heading; hide the duplicate global title there. */
 .app-shell.return-material-page .topbar>div:nth-child(2){display:none;}
+
+
+/* Compact Return Material register layout: reclaim unused header space. */
+.app-shell.return-material-page .topbar{min-height:58px;padding-top:4px;padding-bottom:4px;}
+.app-shell.return-material-page .topbar .today{margin-left:auto;white-space:nowrap;}
+.app-shell.return-material-page .content{padding-top:10px;}
+.app-shell.return-material-page .welcome{margin-bottom:12px;align-items:center;}
+.app-shell.return-material-page .welcome .muted{margin-top:2px;}
+.app-shell.return-material-page .panel{padding:12px;margin-bottom:12px;}
+.app-shell.return-material-page .form-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;}
+.app-shell.return-material-page .form-grid .field.full{grid-column:1/-1;}
+.app-shell.return-material-page .field input,.app-shell.return-material-page .field select{min-height:36px;padding:7px 9px;}
+.app-shell.return-material-page .toolbar{margin:9px 0;}
+.app-shell.return-material-page th,.app-shell.return-material-page td{padding:8px 10px;}
+@media(max-width:700px){
+ .app-shell.return-material-page .topbar{min-height:54px;}
+ .app-shell.return-material-page .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+ .app-shell.return-material-page .form-grid .field.full{grid-column:1/-1;}
+ .app-shell.return-material-page .welcome{flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px;}
+ .app-shell.return-material-page .welcome .top-actions{width:100%;gap:7px;}
+}
