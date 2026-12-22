@@ -631,40 +631,62 @@ function exportMonthlyExcel(){
  XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
 }
 function exportRegisterExcel(kind){
- if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
- let sourceRows=state[kind]||[];
- if(kind==="inward"){sourceRows=filteredInwardRows();if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}const headers=Object.keys(sheetRecord(sourceRows[0],"inward"));const matrix=[headers,...sourceRows.map(record=>{const mapped=sheetRecord(record,"inward");return headers.map(key=>key==="Last Updated"?formatDateDisplay(mapped[key],true):["Date","Invoice Date","Manufacturing Date","Expiry Date"].includes(key)?formatDateDisplay(mapped[key]):mapped[key]??"");})];const ws=XLSX.utils.aoa_to_sheet(matrix);ws["!cols"]=headers.map(key=>({wch:Math.min(Math.max(key.length+4,14),36)}));ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"QC Daily Inward & Inspection Register");XLSX.writeFile(wb,"QC_Daily_Inward_Filtered_"+todayISO()+".xlsx");return;}
- // Export exactly the rows currently visible in the register table.
- // Return Material has its own filters and re-renders the table from the filtered list.
- if(kind==="returnMaterials"&&$("#returnMaterialCategory")?.value==="Structure"){
-  kind="structureReturns";
-  const filteredRows=filteredStructureReturns();
-  const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
-  sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
- }else if(kind==="returnMaterials"){
-  const filteredRows=filteredReturnMaterials();
-  const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
-  sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
- }else{
-  const visibleRows=[...document.querySelectorAll("#registerTable tbody tr:not([hidden])")];
-  sourceRows=visibleRows.map(row=>sourceRows[Number(row.dataset.recordIndex)]).filter(Boolean);
- }
- if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}
- const headers=columns[kind]||Object.keys(sourceRows[0]);
- const displayValue=(record,key)=>{
-  if(key==="Invoice Group ID")return record.invoiceGroupId||"Legacy";
-  if(key==="QC History")return (record.inspectionHistory||[]).map(h=>String(formatDateDisplay(h["Inspection Date"])||"date n/a")+" – "+(h["Inspection Stage"]||"QC")+": "+(h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0)+" checked, "+(h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0)+" rejected").join(" | ");
-  if(key==="Reject Qty")return record["Defective Quantity"]??"";
-  if(key==="Last Updated"||key==="at")return formatDateDisplay(record[key],true);
-  if(DATE_FIELDS.has(key))return formatDateDisplay(record[key]);
-  return record[key]??"";
+ const downloadCsv=(headers,rows,filename)=>{
+  const csv=[headers.map(k=>"\\""+String(k).replace(/"/g,'\\"\\"')+"\\"").join(","),...rows.map(row=>headers.map(k=>"\\""+String(row[k]??"").replace(/"/g,'\\"\\"')+"\\"").join(","))].join("\\r\\n");
+  const blob=new Blob(["\\ufeff"+csv],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=filename.replace(/\\.xlsx$/i,".csv");document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- const matrix=[headers,...sourceRows.map(record=>headers.map(key=>displayValue(record,key)))];
- const ws=XLSX.utils.aoa_to_sheet(matrix);
- ws["!cols"]=headers.map(key=>{const longest=Math.max(String(key).length,...sourceRows.slice(0,150).map(r=>String(displayValue(r,key)??"").length));return {wch:Math.min(Math.max(longest+3,13),38)};});
- ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
- const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(pageNames[kind]||kind).slice(0,31));
- XLSX.writeFile(wb,"QC_"+kind+"_Filtered_"+todayISO()+".xlsx");
+ try{
+  let sourceRows=state[kind]||[];
+  if(kind==="inward"){
+   sourceRows=filteredInwardRows();
+   if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}
+   const headers=Object.keys(sheetRecord(sourceRows[0],"inward"));
+   const matrix=[headers,...sourceRows.map(record=>{const mapped=sheetRecord(record,"inward");return headers.map(key=>key==="Last Updated"?formatDateDisplay(mapped[key],true):["Date","Invoice Date","Manufacturing Date","Expiry Date"].includes(key)?formatDateDisplay(mapped[key]):mapped[key]??"");})];
+   const filename="QC_Daily_Inward_Filtered_"+todayISO()+".xlsx";
+   if(!window.XLSX){downloadCsv(headers,matrix.slice(1).map(row=>Object.fromEntries(headers.map((key,i)=>[key,row[i]])),filename);alert("Excel library load nahi hui, filtered data CSV mein download kiya gaya hai.");return;}
+   const ws=window.XLSX.utils.aoa_to_sheet(matrix);
+   ws["!cols"]=headers.map(key=>({wch:Math.min(Math.max(key.length+4,14),36)}));
+   ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
+   const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,"QC Daily Inward & Inspection Register");
+   window.XLSX.writeFile(wb,filename);return;
+  }
+  if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
+  // Export exactly the rows currently visible in the register table.
+  if(kind==="returnMaterials"&&$("#returnMaterialCategory")?.value==="Structure"){
+   kind="structureReturns";
+   const filteredRows=filteredStructureReturns();
+   const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
+   sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+  }else if(kind==="returnMaterials"){
+   const filteredRows=filteredReturnMaterials();
+   const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
+   sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+  }else{
+   const visibleRows=[...document.querySelectorAll("#registerTable tbody tr:not([hidden])")];
+   sourceRows=visibleRows.map(row=>sourceRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+  }
+  if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}
+  const headers=columns[kind]||Object.keys(sourceRows[0]);
+  const displayValue=(record,key)=>{
+   if(key==="Invoice Group ID")return record.invoiceGroupId||"Legacy";
+   if(key==="QC History")return (record.inspectionHistory||[]).map(h=>String(formatDateDisplay(h["Inspection Date"])||"date n/a")+" – "+(h["Inspection Stage"]||"QC")+": "+(h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0)+" checked, "+(h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0)+" rejected").join(" | ");
+   if(key==="Reject Qty")return record["Defective Quantity"]??"";
+   if(key==="Last Updated"||key==="at")return formatDateDisplay(record[key],true);
+   if(DATE_FIELDS.has(key))return formatDateDisplay(record[key]);
+   return record[key]??"";
+  };
+  const matrix=[headers,...sourceRows.map(record=>headers.map(key=>displayValue(record,key)))];
+  const ws=window.XLSX.utils.aoa_to_sheet(matrix);
+  ws["!cols"]=headers.map(key=>{const longest=Math.max(String(key).length,...sourceRows.slice(0,150).map(r=>String(displayValue(r,key)??"").length));return {wch:Math.min(Math.max(longest+3,13),38)};});
+  ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
+  const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,(pageNames[kind]||kind).slice(0,31));
+  window.XLSX.writeFile(wb,"QC_"+kind+"_Filtered_"+todayISO()+".xlsx");
+ }catch(error){
+  console.error("Filtered export failed:",error);
+  alert("Export nahi ho paya. Error: "+(error?.message||String(error)));
+ }
 }
 function exportCsv(selectedKind=null){
  if(selectedKind){exportRegisterExcel(selectedKind);return;}
