@@ -177,7 +177,7 @@ async function reconcileSheetBucketWithPortal(bucket){
  // Successful sheet read + missing ID = row deleted in the Google Sheet.
  for(const [id,cloud] of cloudById){
   if(!sheetById.has(id)){
-   if(bucket==="movements"&&sheetRows.length===0){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
+   if(bucket==="movements"&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
    else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
   }
  }
