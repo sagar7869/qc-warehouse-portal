@@ -645,7 +645,7 @@ function exportRegisterExcel(kind){
    const headers=Object.keys(sheetRecord(sourceRows[0],"inward"));
    const matrix=[headers,...sourceRows.map(record=>{const mapped=sheetRecord(record,"inward");return headers.map(key=>key==="Last Updated"?formatDateDisplay(mapped[key],true):["Date","Invoice Date","Manufacturing Date","Expiry Date"].includes(key)?formatDateDisplay(mapped[key]):mapped[key]??"");})];
    const filename="QC_Daily_Inward_Filtered_"+todayISO()+".xlsx";
-   if(!window.XLSX){downloadCsv(headers,matrix.slice(1).map(row=>Object.fromEntries(headers.map((key,i)=>[key,row[i]])),filename);alert("Excel library load nahi hui, filtered data CSV mein download kiya gaya hai.");return;}
+   if(!window.XLSX){downloadCsv(headers,matrix.slice(1).map(row=>Object.fromEntries(headers.map((key,i)=>[key,row[i]]))),filename);alert("Excel library load nahi hui, filtered data CSV mein download kiya gaya hai.");return;}
    const ws=window.XLSX.utils.aoa_to_sheet(matrix);
    ws["!cols"]=headers.map(key=>({wch:Math.min(Math.max(key.length+4,14),36)}));
    ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
