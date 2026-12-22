@@ -52,47 +52,6 @@
     </form>
   </dialog>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script type="module">
-    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-    import { firebaseConfig } from "./config.js";
-    const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    const provider = new GoogleAuthProvider();
-    const button = document.getElementById("googleSignIn");
-    const message = document.getElementById("authMessage");
-    getRedirectResult(auth).catch(error => {
-      console.error("Google redirect sign-in failed:", error);
-      if (message) message.textContent = error.message || "Google sign-in failed.";
-    });
-    if (button) {
-      button.type = "button";
-      button.addEventListener("click", async event => {
-        event.preventDefault();
-        if (button.disabled) return;
-        button.disabled = true;
-        if (message) message.textContent = "Connecting to Google…";
-        try {
-          await signInWithPopup(auth, provider);
-          if (message) message.textContent = "Sign-in successful. Loading workspace…";
-        } catch (error) {
-          console.error("Google sign-in failed:", error);
-          if (error.code === "auth/popup-blocked" || error.code === "auth/operation-not-supported-in-this-environment") {
-            if (message) message.textContent = "Opening Google sign-in…";
-            try { await signInWithRedirect(auth, provider); return; }
-            catch (redirectError) { error = redirectError; console.error("Google redirect sign-in failed:", error); }
-          }
-          if (message) message.textContent = error.code === "auth/unauthorized-domain"
-            ? "This website domain is not authorized in Firebase Authentication."
-            : (error.message || error.code || "Google sign-in failed. Please try again.");
-        } finally {
-          button.disabled = false;
-        }
-      });
-    } else {
-      console.error("Google sign-in button was not found.");
-    }
-  </script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
