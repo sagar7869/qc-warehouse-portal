@@ -388,7 +388,7 @@ function renderReturnModuleRows(existingRows=null){
 }
 function renderStructureGroupCard(i,r={}){
  const opts=["Column","Rafter","Purline","LA Stand","Jointer","Bracing","Other"],item=r["Structure Item"]||"";
- const selected=opts.includes(item)?item:"Other",other=selected==="Other"&&item!=="Other"?item:"",yes=r["Replacement Done"]==="Yes",hold=r["Return Material Status"]==="Hold";
+ const selected=item?(opts.includes(item)?item:"Other"):"",other=selected==="Other"&&item!=="Other"?item:"",yes=r["Replacement Done"]==="Yes",hold=r["Return Material Status"]==="Hold";
  return '<section class="return-module-card structure-group-card" data-structure-group="'+i+'"><div class="return-module-title"><b>Item Group '+(i+1)+'</b><button type="button" class="secondary small" data-remove-structure-group="'+i+'">Remove Group</button></div><div class="return-module-grid">'+
  '<div class="field"><label>Structure Item *</label><select name="Structure Item '+i+'" required><option value="">Select item…</option>'+opts.map(x=>'<option '+(selected===x?"selected":"")+'>'+x+'</option>').join("")+'</select></div>'+
  '<div class="field structure-other-field" '+(selected==="Other"?"":"hidden")+'><label>Other Item Name *</label><input name="Structure Other '+i+'" value="'+escapeHTML(other)+'" '+(selected==="Other"?"required":"")+'></div>'+
@@ -619,7 +619,7 @@ function exportCsv(selectedKind=null){
 document.addEventListener("click",e=>{
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
  const addStructure=e.target.closest("#addStructureGroup");if(addStructure){const list=$("#structureGroupList");list.insertAdjacentHTML("beforeend",renderStructureGroupCard(list.querySelectorAll(".structure-group-card").length,{}));return;}
- const removeStructure=e.target.closest("[data-remove-structure-group]");if(removeStructure){removeStructure.closest(".structure-group-card")?.remove();[...$("#structureGroupList").querySelectorAll(".structure-group-card")].forEach((card,i)=>{card.dataset.structureGroup=i;card.querySelector(".return-module-title b").textContent="Item Group "+(i+1);card.querySelectorAll("[name]").forEach(el=>el.name=el.name.replace(/ \\d+$/," "+i));card.querySelector("[data-remove-structure-group]")?.setAttribute("data-remove-structure-group",i);});return;}
+ const removeStructure=e.target.closest("[data-remove-structure-group]");if(removeStructure){removeStructure.closest(".structure-group-card")?.remove();[...$("#structureGroupList").querySelectorAll(".structure-group-card")].forEach((card,i)=>{card.dataset.structureGroup=i;card.querySelector(".return-module-title b").textContent="Item Group "+(i+1);card.querySelectorAll("[name]").forEach(el=>el.name=el.name.replace(/ \d+$/," "+i));card.querySelector("[data-remove-structure-group]")?.setAttribute("data-remove-structure-group",i);});return;}
  const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
  const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
 
