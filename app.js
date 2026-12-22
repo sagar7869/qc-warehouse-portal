@@ -282,7 +282,7 @@ function dashboard(){
  const urgent=expiring.filter(x=>x.daysLeft>=0&&x.daysLeft<=7).length;
  const upcoming=expiring.filter(x=>x.daysLeft>7&&x.daysLeft<=30).length;
  const expiryRows=expiring.length?expiring.map(x=>`<tr><td>${escapeHTML(x["Material Name"]||"—")}</td><td>${escapeHTML(x["Batch Number"]||"—")}</td><td>${escapeHTML(x["Expiry Date"]||"—")}</td><td>${escapeHTML(x["Available Quantity"]||"—")} ${escapeHTML(x["Unit"]||"")}</td><td><span class="tag ${x.daysLeft<0?"red":x.daysLeft<=7?"amber":"green"}">${expiryLabel(x.daysLeft)}</span></td></tr>`).join(""):`<tr><td colspan="5">No expiry alerts within the next 30 days.</td></tr>`;
- return `<div class="welcome"><div><div class="eyebrow">WORK OVERVIEW</div><h2>Good day. Here's your QC activity.</h2><div class="muted">Track inward material, inspection, movements and quality issues in one place.</div></div><button class="primary" data-goto="inward">＋ Add material inward</button></div>
+ return `<div class="welcome"><div><div class="eyebrow">WORK OVERVIEW</div><h2>Good day. Here's your QC activity.</h2><div class="muted">Track inward material, inspection, movements and quality issues in one place.</div></div></div>
  <div class="stats">
  ${stat("Total inward quantity",t.inward,"All inward records")}
  ${stat("Total inspected",t.checked,"Inspection entries")}
@@ -373,6 +373,15 @@ function renderInwardItem(index,record=null){
   <div class="form-grid">${fields.map(([label,type,extra])=>inwardFieldHTML(label,type,extra,`item${index}_${label}`,vals[label]??"")).join("")}</div>
  </div>`;
 }
+document.getElementById("entryDialog")?.addEventListener("keydown",event=>{
+ if(event.key!=="ArrowDown"&&event.key!=="ArrowUp")return;
+ const target=event.target;
+ if(target instanceof HTMLElement&&(target.matches("input,textarea,select,[contenteditable='true']")||target.closest("[contenteditable='true']")))return;
+ const scroller=document.getElementById("dialogFields");
+ if(!scroller)return;
+ event.preventDefault();
+ scroller.scrollBy({top:event.key==="ArrowDown"?72:-72,behavior:"auto"});
+});
 function openInwardForm(record=null){
  currentKind="inward";editingRecordId=record?.id||null;
  $("#dialogTitle").textContent=record?"Edit inward & QC record":"New invoice – Inward & QC";
