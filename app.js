@@ -632,10 +632,10 @@ function exportMonthlyExcel(){
 }
 function exportRegisterExcel(kind){
  const downloadCsv=(headers,rows,filename)=>{
-  const csv=[headers.map(k=>"\\""+String(k).replace(/"/g,'\\"\\"')+"\\"").join(","),...rows.map(row=>headers.map(k=>"\\""+String(row[k]??"").replace(/"/g,'\\"\\"')+"\\"").join(","))].join("\\r\\n");
-  const blob=new Blob(["\\ufeff"+csv],{type:"text/csv;charset=utf-8"});
+  const csv=[headers.map(k=>JSON.stringify(String(k))).join(","),...rows.map(row=>headers.map(k=>JSON.stringify(String(row[k]??""))).join(","))].join("\r\n");
+  const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download=filename.replace(/\\.xlsx$/i,".csv");document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download=filename.replace(/\.xlsx$/i,".csv");document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  try{
   let sourceRows=state[kind]||[];
