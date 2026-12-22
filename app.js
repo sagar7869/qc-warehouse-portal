@@ -546,8 +546,16 @@ function exportMonthlyExcel(){
 function exportRegisterExcel(kind){
  if(!window.XLSX){alert("Excel library load nahi hui. Internet check karke page refresh karein.");return;}
  let sourceRows=state[kind]||[];
- if(kind==="returnMaterials"){sourceRows=filteredReturnMaterials();}
- else{const table=document.querySelector("#registerTable table");if(table){const visibleIndexes=[...table.querySelectorAll("tbody tr:not([hidden])")].map(row=>Number(row.dataset.recordIndex)).filter(Number.isInteger);sourceRows=sourceRows.filter((_,index)=>visibleIndexes.includes(index));}}
+ // Export exactly the rows currently visible in the register table.
+ // Return Material has its own filters and re-renders the table from the filtered list.
+ if(kind==="returnMaterials"){
+  const filteredRows=filteredReturnMaterials();
+  const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
+  sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+ }else{
+  const visibleRows=[...document.querySelectorAll("#registerTable tbody tr:not([hidden])")];
+  sourceRows=visibleRows.map(row=>sourceRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+ }
  if(!sourceRows.length){alert("Filter ke according export karne ke liye koi record nahi hai.");return;}
  const headers=columns[kind]||Object.keys(sourceRows[0]);
  const displayValue=(record,key)=>{
