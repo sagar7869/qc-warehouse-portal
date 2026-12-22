@@ -385,6 +385,8 @@ function renderReturnModuleRows(existingRows=null){
  if(commonGrid)commonGrid.querySelectorAll(".field").forEach(field=>{
   const label=field.querySelector("label")?.textContent?.trim()||"";
   field.hidden=category==="Structure"&&["Individual module details?","Material Name","Company / Make","Wattage","Return Quantity","Unit","DRET ID"].includes(label);
+  const control=field.querySelector("input,select,textarea");
+  if(control&&["Return Date","Material Name","Return Quantity"].includes(label))control.required=!field.hidden;
  });
  if(category==="Structure"){
   const items=["Column","Rafter","Purline","LA Stand","Jointer","Bracing"];
