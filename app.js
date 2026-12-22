@@ -377,10 +377,12 @@ function openInwardForm(record=null){
  currentKind="inward";editingRecordId=record?.id||null;
  $("#dialogTitle").textContent=record?"Edit inward & QC record":"New invoice – Inward & QC";
  const common=record||{};
+ $("#entryDialog").classList.add("inward-qc-dialog");
+ $("#entryDialog .dialog-head .eyebrow").textContent="INWARD & QUALITY CONTROL";
  $("#dialogFields").innerHTML=`
-  <div class="panel" style="margin-bottom:12px"><h3>Invoice & inward details</h3><div class="form-grid">${inwardCommonFields.map(label=>{const def=schemas.inward.find(x=>x[0]===label);return inwardFieldHTML(label,def[1],def[2],label,common[label]??(label==="Inward Date"?todayISO():""));}).join("")}</div></div>
+  <div class="panel inward-common-panel"><div class="panel-head"><h3>Invoice & inward details</h3><span class="muted">Shared details for this invoice</span></div><div class="form-grid">${inwardCommonFields.map(label=>{const def=schemas.inward.find(x=>x[0]===label);return inwardFieldHTML(label,def[1],def[2],label,common[label]??(label==="Inward Date"?todayISO():""));}).join("")}</div></div>
   <div id="inwardMaterials">${renderInwardItem(0,record)}</div>
-  <div class="toolbar"><button type="button" class="secondary" id="addInwardMaterial">＋ Add another material to this invoice</button><span class="muted">Invoice details are entered once; each material gets its own quantity and QC record.</span></div>`;
+  <div class="toolbar inward-add-toolbar"><button type="button" class="secondary" id="addInwardMaterial">＋ Add another material</button><span class="muted">Add each material separately. Quantity and QC details are recorded per material.</span></div>`;
  $("#saveRecord").textContent=record?"Update record":"Save invoice & materials";
  $("#entryDialog").showModal();
 }
@@ -486,7 +488,9 @@ function saveReturnMaterialForm(form){
  save();records.forEach(record=>syncSheetRecord(record,"returnMaterials"));editingRecordId=null;$("#entryDialog").close();render();
 }
 function openForm(kind, record=null){
- if(kind==="inward"){openInwardForm(record);return;}if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
+ if(kind==="inward"){openInwardForm(record);return;}
+ $("#entryDialog").classList.remove("inward-qc-dialog");$("#entryDialog .dialog-head .eyebrow").textContent="NEW RECORD";
+ if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
  $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
  const returnLineHints={
