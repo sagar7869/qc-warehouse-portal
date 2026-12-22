@@ -111,3 +111,6 @@
     grid-template-columns:minmax(0,1fr);
   }
 }
+
+/* Return Material has its own page heading; hide the duplicate global title there. */
+.app-shell.return-material-page .topbar>div:nth-child(2){display:none;}
