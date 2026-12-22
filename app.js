@@ -115,55 +115,46 @@ function syncSheetRecord(record,bucket="inward",action="upsert"){
   .then(()=>console.info("Google Sheet sync request sent:",record.id,bucket,action))
   .catch(error=>{console.error("Google Sheet sync request failed:",record.id,error);throw error;});
 }
+const SHEET_TWO_WAY_BUCKETS = ["returnMaterials"];
+async function reconcileSheetBucketWithPortal(bucket){
+ if(!SHEET_TWO_WAY_BUCKETS.includes(bucket)) throw new Error("Sheet sync bucket is not enabled: "+bucket);
+ const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket),{method:"GET",cache:"no-store"});
+ if(!response.ok)throw new Error("Google Sheet read failed: "+response.status);
+ const result=await response.json();
+ if(!result.success)throw new Error(result.error||"Google Sheet read failed.");
+ const sheetRows=Array.isArray(result.records)?result.records:[];
+ const cloudRows=state[bucket]||[];
+ const idHeader=bucket==="returnMaterials"?"Module Record ID":null;
+ const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||"").trim();
+ const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
+ const sheetById=new Map(sheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
+ const merged=[];
+ for(const [id,sheetRow] of sheetById){
+  const cloud=cloudById.get(id);
+  const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
+  const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
+  if(cloud&&cloudTime>sheetTime){
+   await syncSheetRecord(cloud,bucket,"upsert");
+   merged.push(cloud);
+  }else{
+   const record={...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||Date.now()).toISOString()};
+   if(cloudUser&&cloudReady) await setDoc(doc(userRecordsRef(),id),{bucket,record});
+   merged.push(record);
+  }
+ }
+ // Successful sheet read + missing ID = row deleted in the Google Sheet.
+ for(const [id,cloud] of cloudById){
+  if(!sheetById.has(id)&&cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
+ }
+ state[bucket]=merged;
+ localStorage.setItem(storeKey,JSON.stringify(state));
+ if(document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
+ console.info("Two-way Google Sheet sync completed:",bucket,merged.length);
+ return merged.length;
+}
 async function reconcileReturnMaterialsWithSheet(){
- try{
-  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=returnMaterials",{method:"GET",cache:"no-store"});
-  if(!response.ok)throw new Error("Return Material sheet read failed: "+response.status);
-  const result=await response.json();
-  if(!result.success)throw new Error(result.error||"Return Material sheet read failed.");
-  const sheetRows=Array.isArray(result.records)?result.records:[];
-  const cloudRows=state.returnMaterials||[];
-  const cloudById=new Map(cloudRows.map(r=>[String(r["Module Record ID"]||r.id||r["Return Code"]||""),r]));
-  // Match a legacy sheet row (old Return-Code key) to its cloud module by
-  // Return Code + Original Serial Number before syncing, avoiding duplicates.
-  const normalizedSheetRows=sheetRows.map(row=>{
-   const currentId=String(row["Module Record ID"]||row.id||row["Return Code"]||"");
-   if(cloudById.has(currentId))return row;
-   const code=String(row["Return Code"]||"").trim();
-   const serial=String(row["Original Serial Number"]||"").trim().toLowerCase();
-   if(!code||!serial)return row;
-   const candidate=cloudRows.find(cloud=>
-    String(cloud["Return Code"]||"").trim()===code &&
-    String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial
-   );
-   return candidate?{...row,id:candidate.id,"Module Record ID":candidate.id}:row;
-  });
-  const sheetById=new Map(normalizedSheetRows.filter(r=>r["Return Code"]).map(r=>[String(r["Module Record ID"]||r.id||r["Return Code"]),r]));
-  const merged=[];
-  for(const [id,sheetRow] of sheetById){
-   const cloud=cloudById.get(id);
-   const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
-   const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
-   if(cloud&&cloudTime>sheetTime){
-    await syncSheetRecord(cloud,"returnMaterials");
-    merged.push(cloud);
-   }else{
-    const record={...sheetRow,id:sheetRow["Module Record ID"]||id,"Module Record ID":sheetRow["Module Record ID"]||id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||Date.now()).toISOString()};
-    merged.push(record);
-    await setDoc(doc(userRecordsRef(),id),{bucket:"returnMaterials",record});
-   }
-  }
-  for(const [id,cloud] of cloudById){
-   if(!sheetById.has(id)){
-    merged.push(cloud);
-    await syncSheetRecord(cloud,"returnMaterials");
-   }
-  }
-  state.returnMaterials=merged;
-  localStorage.setItem(storeKey,JSON.stringify(state));
-  if(document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
-  console.info("Return Material two-way sync completed:",merged.length);
- }catch(error){console.warn("Return Material sheet reconciliation unavailable:",error);}
+ try{return await reconcileSheetBucketWithPortal("returnMaterials");}
+ catch(error){console.warn("Return Material two-way sync unavailable:",error);return null;}
 }
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
@@ -609,6 +600,9 @@ $("#entryForm").addEventListener("submit",saveForm);
 $("#entryDialog").querySelectorAll('[value="cancel"]').forEach(button=>button.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;}));
 $("#entryDialog").querySelector(".dialog-head .icon-btn")?.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;});
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
-$("#today").textContent=formatDateDisplay(todayISO());
+// Poll Sheets while portal is open so sheet edits/deletions sync back to Firebase and the portal.
+ window.setInterval(()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();},60000);
+ window.addEventListener("focus",()=>{if(cloudUser&&cloudReady)reconcileReturnMaterialsWithSheet();});
+ $("#today").textContent=formatDateDisplay(todayISO());
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();
