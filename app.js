@@ -329,7 +329,7 @@ function render(){
   else el.value=saved.value;
  });
  lastRenderedPage=currentPage;
- $(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
+ $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
