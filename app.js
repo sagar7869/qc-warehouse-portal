@@ -132,7 +132,16 @@ async function reconcileSheetBucketWithPortal(bucket){
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||"").trim();
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
- const sheetById=new Map(sheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
+ // Match older Module Return rows that predate the hidden unique ID column.
+ const normalizedSheetRows=bucket==="returnMaterials"?sheetRows.map(row=>{
+  if(cloudById.has(getId(row)))return row;
+  const code=String(row["Return Code"]||"").trim();
+  const serial=String(row["Original Serial Number"]||"").trim().toLowerCase();
+  if(!code||!serial)return row;
+  const legacy=cloudRows.find(cloud=>String(cloud["Return Code"]||"").trim()===code&&String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial);
+  return legacy?{...row,id:legacy.id,[idHeader]:legacy[idHeader]||legacy.id}:row;
+ }):sheetRows;
+ const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
  const merged=[];
  for(const [id,sheetRow] of sheetById){
   const cloud=cloudById.get(id);
