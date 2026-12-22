@@ -162,3 +162,13 @@ dialog.inward-qc-dialog{width:min(1040px,calc(100% - 32px));max-width:1040px;max
  .inward-qc-dialog .dialog-actions{padding:12px 16px;}
  .inward-qc-dialog .inward-add-toolbar{align-items:flex-start;flex-direction:column;}
 }
+
+
+/* Keep the inward form body as the active scroll area while the dialog is open. */
+dialog.inward-qc-dialog{height:92dvh;overflow:hidden;}
+.inward-qc-dialog #entryForm{height:92dvh;min-height:0;}
+.inward-qc-dialog #dialogFields{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;}
+@media(max-width:700px){
+ dialog.inward-qc-dialog{height:94dvh;}
+ .inward-qc-dialog #entryForm{height:94dvh;}
+}
