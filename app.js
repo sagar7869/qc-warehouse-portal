@@ -191,7 +191,7 @@ async function reconcileReturnMaterialsWithSheet(){
  const results={};
  for(const bucket of SHEET_TWO_WAY_BUCKETS){
   try{results[bucket]=await reconcileSheetBucketWithPortal(bucket);}
-  catch(error){console.warn("Return sheet two-way sync unavailable:",bucket,error);results[bucket]=null;}
+  catch(error){console.warn("Google Sheet two-way sync unavailable:",bucket,error);results[bucket]=null;}
  }
  return results;
 }
@@ -629,28 +629,43 @@ function saveInwardForm(form){
 }
 function saveForm(e){
  if(e.submitter?.value==="cancel"){e.preventDefault();$("#entryDialog").close();editingRecordId=null;return;}
- e.preventDefault();const form=$("#entryForm");if(currentKind==="inward"){saveInwardForm(form);return;}if(currentKind==="returnMaterials"){saveReturnMaterialForm(form);return;}if(!form.reportValidity())return;
- const data=Object.fromEntries(new FormData(form).entries());for(const [key,value] of Object.entries(data)){if(DATE_FIELDS.has(key))data[key]=normalizeDateValue(value);}
- const bucket=currentKind;
+ e.preventDefault();
+ const form=$("#entryForm");
+ if(currentKind==="inward"){saveInwardForm(form);return;}
+ if(currentKind==="returnMaterials"){saveReturnMaterialForm(form);return;}
+ if(!form.reportValidity())return;
+ const data=Object.fromEntries(new FormData(form).entries());
+ for(const [key,value] of Object.entries(data)){if(DATE_FIELDS.has(key))data[key]=normalizeDateValue(value);}
+ if(currentKind==="movement")data.Date=data["Movement Date"];
+ const bucket=currentKind==="movement"?"movements":currentKind;
  const normalized=value=>String(value??"").trim().toLowerCase();
  let savedRecord=null;
  const duplicate=(state[bucket]||[]).find(existing=>{
   if(existing.id===editingRecordId)return false;
-  if(currentKind==="movement")return data["Challan Number"]&&normalized(existing["Challan Number"])===normalized(data["Challan Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Movement Type"])===normalized(data["Movement Type"]);
+  if(currentKind==="movement")return data["Invoice / MTR Number"]&&normalized(existing["Invoice / MTR Number"]||existing["MTR Number"]||existing["Invoice Number"]||existing["Challan Number"])===normalized(data["Invoice / MTR Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Shipment Type"]||existing["Movement Type"])===normalized(data["Shipment Type"]);
   if(currentKind==="batches")return normalized(existing["Batch Number"])===normalized(data["Batch Number"])&&normalized(existing["Material Name"])===normalized(data["Material Name"])&&normalized(existing["Vendor Name"])===normalized(data["Vendor Name"]);
   return false;
  });
  if(duplicate){alert("Possible duplicate record found. Check the existing register.");return;}
  if(editingRecordId){
-  const index=state[bucket].findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh the page and try again.");return;}
-  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};if(bucket==="returnMaterials")updated["Last Updated"]=updated.updatedAt;
-  state[bucket][index]=updated;savedRecord=updated;log("UPDATED",bucket,updated.id,data["Material Name"]||"");
+  const index=state[bucket].findIndex(x=>x.id===editingRecordId);
+  if(index<0){alert("Record not found. Refresh the page and try again.");return;}
+  const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};
+  if(bucket==="returnMaterials"||bucket==="movements")updated["Last Updated"]=updated.updatedAt;
+  state[bucket][index]=updated;savedRecord=updated;
+  log("UPDATED",bucket,updated.id,data["Material Name"]||"");
  }else{
   const prefix={movement:"MOV",issues:"ISS",batches:"BAT",returnMaterials:"RET"}[currentKind];
-  const now=new Date().toISOString();const returnCode=bucket==="returnMaterials"?(data["Return Code"]||uid("RET")):"";const record={id:bucket==="returnMaterials"?returnCode:uid(prefix),...data,...(bucket==="returnMaterials"?{"Return Code":returnCode,"Last Updated":now}:{}),createdAt:now,updatedAt:now};
-  state[bucket].unshift(record);savedRecord=record;log("CREATED",bucket,record.id,data["Material Name"]||"");
+  const now=new Date().toISOString();
+  const returnCode=bucket==="returnMaterials"?(data["Return Code"]||uid("RET")):"";
+  const record={id:bucket==="returnMaterials"?returnCode:uid(prefix),...data,...(bucket==="returnMaterials"?{"Return Code":returnCode,"Last Updated":now}:bucket==="movements"?{"Last Updated":now}:{}),createdAt:now,updatedAt:now};
+  state[bucket].unshift(record);savedRecord=record;
+  log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
- save();if(bucket==="movement"&&savedRecord)syncSheetRecord(savedRecord,"movements");if(bucket==="returnMaterials"&&savedRecord)syncSheetRecord(savedRecord,"returnMaterials");editingRecordId=null;$("#entryDialog").close();render();
+ save();
+ if(bucket==="movements"&&savedRecord)syncSheetRecord(savedRecord,"movements");
+ if(bucket==="returnMaterials"&&savedRecord)syncSheetRecord(savedRecord,"returnMaterials");
+ editingRecordId=null;$("#entryDialog").close();render();
 }
 function monthOfRecord(bucket,record){
  const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date",returnMaterials:"Return Date"}[bucket];
@@ -719,6 +734,10 @@ function exportRegisterExcel(kind){
    const filteredRows=filteredReturnMaterials();
    const visibleRows=[...document.querySelectorAll("#returnRegisterTable tbody tr:not([hidden])")];
    sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
+  }else if(kind==="movements"){
+   const filteredRows=filteredMovementRows();
+   const visibleRows=[...document.querySelectorAll("#registerTable tbody tr:not([hidden])")];
+   sourceRows=visibleRows.map(row=>filteredRows[Number(row.dataset.recordIndex)]).filter(Boolean);
   }else{
    const visibleRows=[...document.querySelectorAll("#registerTable tbody tr:not([hidden])")];
    sourceRows=visibleRows.map(row=>sourceRows[Number(row.dataset.recordIndex)]).filter(Boolean);
@@ -769,8 +788,8 @@ document.addEventListener("click",e=>{
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
 });
-$("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){if(currentPage==="inward")refreshInwardRegister();else{const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}}if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
-$("#pageContent").addEventListener("change",e=>{if(["inwardDateFrom","inwardDateTo","inwardSourceFilter","inwardStageFilter"].includes(e.target.id))refreshInwardRegister();if(e.target.id==="returnMaterialCategory")updateReturnMaterialOptions();if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
+$("#pageContent").addEventListener("input",e=>{if(e.target.id==="filterTable"){if(currentPage==="inward")refreshInwardRegister();else if(currentPage==="movement")refreshMovementRegister();else{const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}}if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
+$("#pageContent").addEventListener("change",e=>{if(["inwardDateFrom","inwardDateTo","inwardSourceFilter","inwardStageFilter"].includes(e.target.id))refreshInwardRegister();if(["movementDateFrom","movementDateTo","movementFromFilter","movementToFilter","movementShipmentFilter","movementStatusFilter"].includes(e.target.id))refreshMovementRegister();if(e.target.id==="returnMaterialCategory")updateReturnMaterialOptions();if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
 $("#entryForm").addEventListener("change",e=>{
  if(currentKind!=="returnMaterials")return;
  if(e.target.name.startsWith("Structure Item ")){const card=e.target.closest(".structure-group-card"),box=card?.querySelector(".structure-other-field"),input=box?.querySelector("input");if(box){box.hidden=e.target.value!=="Other";if(input){input.required=e.target.value==="Other";if(e.target.value!=="Other")input.value="";}}}
