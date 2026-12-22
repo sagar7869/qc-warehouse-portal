@@ -12,46 +12,6 @@ const authScreen = document.getElementById("authScreen");
 const signInButton = document.getElementById("googleSignIn");
 const authMessage = document.getElementById("authMessage");
 
-// Handle the return from Firebase redirect sign-in (used when popups are blocked).
-getRedirectResult(auth).then(result => {
-  if (result?.user && authMessage) authMessage.textContent = "Sign-in successful. Loading your workspace…";
-}).catch(error => {
-  console.error("Google redirect sign-in failed:", error);
-  if (authMessage) authMessage.textContent = error.code === "auth/unauthorized-domain"
-    ? "This website domain is not authorized in Firebase Authentication."
-    : (error.message || "Google sign-in failed. Please try again.");
-});
-
-signInButton?.addEventListener("click", async event => {
-  event.preventDefault();
-  if (signInButton.disabled) return;
-  signInButton.disabled = true;
-  if (authMessage) authMessage.textContent = "Connecting to Google…";
-  try {
-    await signInWithPopup(auth, googleProvider);
-    if (authMessage) authMessage.textContent = "Sign-in successful. Loading your workspace…";
-  } catch (error) {
-    console.error("Google sign-in failed:", error);
-    if (error.code === "auth/popup-blocked") {
-      if (authMessage) authMessage.textContent = "Popup blocked. Redirecting to Google sign-in…";
-      try {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      } catch (redirectError) {
-        console.error("Google redirect sign-in failed:", redirectError);
-        error = redirectError;
-      }
-    }
-    if (authMessage) authMessage.textContent = error.code === "auth/unauthorized-domain"
-      ? "This website domain is not authorized in Firebase Authentication."
-      : error.code === "auth/popup-closed-by-user"
-        ? "Google sign-in window was closed. Please click Continue with Google again."
-        : (error.message || "Sign-in failed. Please try again.");
-  } finally {
-    signInButton.disabled = false;
-  }
-});
-
 onAuthStateChanged(auth, async user => {
   if (user) {
     authScreen.hidden = true;
