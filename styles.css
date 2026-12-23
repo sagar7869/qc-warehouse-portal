@@ -177,7 +177,7 @@ dialog.inward-qc-dialog{height:92dvh;overflow:hidden;}
 /* Final responsive polish: touch-friendly controls and readable register tables. */
 html{-webkit-text-size-adjust:100%}
 button,.nav-link,.module-card{touch-action:manipulation}
-.table-wrap{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.table-wrap{-webkit-overflow-scrolling:auto;overscroll-behavior-x:none;scroll-behavior:auto;scroll-snap-type:none;touch-action:pan-x pan-y}
 .table-wrap table{width:max-content;min-width:100%}
 .table-wrap th{background:#edf3f7;color:#172b3a;font-weight:750}
 @media(max-width:700px){
@@ -204,3 +204,5 @@ button,.nav-link,.module-card{touch-action:manipulation}
  .module-card small{font-size:10px}
  .stats{gap:7px}
 }
+
+.expiry-alert-banner{font-size:13px;font-weight:500}.batch-excel-help{font-size:11px;margin:8px 2px 18px}.table-wrap{scrollbar-width:thin}
