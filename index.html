@@ -46,10 +46,10 @@
     </main>
   </div>
   <dialog id="entryDialog">
-    <form method="dialog" id="entryForm">
-      <div class="dialog-head"><div><div class="eyebrow">NEW RECORD</div><h2 id="dialogTitle">Add record</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+    <form method="post" id="entryForm">
+      <div class="dialog-head"><div><div class="eyebrow">NEW RECORD</div><h2 id="dialogTitle">Add record</h2></div><button type="button" class="icon-btn" value="cancel" aria-label="Close">×</button></div>
       <div id="dialogFields" class="form-grid"></div>
-      <div class="dialog-actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="saveRecord" value="default">Save record</button></div>
+      <div class="dialog-actions"><button type="button" class="secondary" value="cancel">Cancel</button><button type="submit" class="primary" id="saveRecord">Save record</button></div>
     </form>
   </dialog>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
