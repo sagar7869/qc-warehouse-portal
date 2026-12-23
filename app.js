@@ -104,6 +104,32 @@ const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Br
 function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];}
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
+const COMPANY_NAME_FIELDS = new Set(["Company","Company / Make","Vendor Name","Material Replacement Company","Replacement Company"]);
+let companyNameOptions = [];
+function isCompanyNameField(label){return COMPANY_NAME_FIELDS.has(String(label||"").trim());}
+function refreshCompanyNameDatalist(){
+ const list=document.getElementById("companyNameOptions");
+ if(!list)return;
+ list.innerHTML=companyNameOptions.map(name=>'<option value="'+escapeHTML(name)+'"></option>').join("");
+}
+function ensureCompanyNameDatalist(){
+ const form=$("#entryForm");
+ if(!form)return;
+ let list=document.getElementById("companyNameOptions");
+ if(!list){list=document.createElement("datalist");list.id="companyNameOptions";form.appendChild(list);}
+ refreshCompanyNameDatalist();
+}
+async function loadCompanyNameOptions(){
+ try{
+  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
+  if(!response.ok)throw new Error("Company list read failed: "+response.status);
+  const result=await response.json();
+  if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Invalid Company Name list response.");
+  companyNameOptions=[...new Map(result.names.map(value=>String(value||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
+  ensureCompanyNameDatalist();
+ }catch(error){console.warn("Company Name suggestions unavailable:",error);}
+}
+
 function sheetRecord(record,bucket="inward"){
  if(bucket==="movements") return {"Date":record["Movement Date"]||record["Date"]||"","From Location":record["From Location"]||"","To Location":record["To Location"]||"","Invoice / MTR Number":record["Invoice / MTR Number"]||record["MTR Number"]||record["Invoice Number"]||record["Challan Number"]||"","Material Name":record["Material Name"]||"","Quantity":record["Quantity"]??record["Dispatch Quantity"]??"","Invoice Date":record["Invoice Date"]||"","Vehicle Number":record["Vehicle Number"]||"","Dispatch Status":record["Dispatch Status"]||record["Loading Status"]||record["Status"]||"","Remarks":record["Remarks"]||record["Remark"]||"","Photo / Document Link":record["Photo / Document Link"]||record["Photo / Challan Drive Link"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString(),"Shipment Type":record["Shipment Type"]||record["Movement Type"]||"","Movement Record ID":record["Movement Record ID"]||record.id};
  if(bucket==="warehouseDamage"||bucket==="vendorDamage") {const headers=bucket==="warehouseDamage"?["Damage ID","Date","Material Name","Company / Make","Model / Wattage / Size","Serial Number / Batch Number","Damage Quantity","Unit","Damage Type","Damage Reason / Details","Warehouse Location","Damage Identified At","Reference Invoice / MTR","Vehicle Number","Action Taken","Damage Status","Remarks","Photo / Document Link","Last Updated"]:["Damage ID","Date","Material Name","Company / Make","Model / Wattage / Size","Serial Number / Batch Number","Damage Quantity","Unit","Damage Type","Damage Reason / Details","Vendor Name","Vendor Invoice Number","Invoice Date","Vehicle Number","Received At Warehouse","Replacement / Return Details","Action Taken","Damage Status","Remarks","Photo / Document Link","Last Updated"];const mapped={};headers.forEach(key=>mapped[key]=record[key]??"");mapped["Damage ID"]=record["Damage ID"]||record.id;mapped["Last Updated"]=record.updatedAt||record["Last Updated"]||new Date().toISOString();mapped["Damage Record ID"]=record["Damage Record ID"]||record.id;return mapped;}
@@ -974,4 +1000,7 @@ $("#installAppButton")?.addEventListener("click",async()=>{
 });
 window.addEventListener("appinstalled",()=>{const button=$("#installAppButton");if(button)button.hidden=true;});
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+ensureCompanyNameDatalist();
+$("#entryDialog").addEventListener("focusin",event=>{const field=event.target;if(field instanceof HTMLInputElement&&isCompanyNameField(field.name)){field.setAttribute("list","companyNameOptions");field.setAttribute("autocomplete","off");}});
+loadCompanyNameOptions();
 render();
