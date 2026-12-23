@@ -93,7 +93,7 @@ const SHEET_TWO_WAY_BUCKETS = ["movements","returnMaterials","structureReturns",
 const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
 const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity"];
 const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Bracing","Pipe","Inverter","ACDB","DCDB","Earthing Rod"];
-function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
+function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];}
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
 function sheetRecord(record,bucket="inward"){
@@ -558,7 +558,7 @@ function openForm(kind, record=null){
  $("#entryDialog").classList.remove("inward-qc-dialog");$("#entryDialog .dialog-head .eyebrow").textContent="NEW RECORD";
  if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
- $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details"})[kind];
+ $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details",warehouseDamage:"New warehouse damage entry",vendorDamage:"New vendor damage entry"})[kind];
  const returnLineHints={
   "Original Serial Number":"Har module ka serial number alag line mein likhein. Example: MOD-001, next line MOD-002.",
   "Return Reason":"Serial Number ke same order mein har module ka reason alag line mein likhein.",
@@ -573,7 +573,7 @@ function openForm(kind, record=null){
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
- if(kind==="warehouseDamage"||kind==="vendorDamage"){const select=$('[name="Material Name"]'),custom=$('[name="Custom Material Name"]');if(record&&select&&![...select.options].some(o=>o.value===record["Material Name"])){select.value="__add_new__";custom.value=record["Material Name"]||"";}const show=select?.value==="__add_new__";if(custom){custom.hidden=!show;custom.required=show;}}
+ if(kind==="warehouseDamage"||kind==="vendorDamage"){const select=$('[name="Material Name"]'),custom=$('[name="Custom Material Name"]');if(record&&select&&![...select.options].some(o=>o.value===record["Material Name"])){select.value="__add_new__";custom.value=record["Material Name"]||"";}const show=select?.value==="__add_new__";if(custom){custom.hidden=!show;custom.required=show;}if(!record)$(`[name="Date"]`).value=formatDateDisplay(todayISO());}
  else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="warehouseDamage"||kind==="vendorDamage"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
