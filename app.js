@@ -386,7 +386,7 @@ function batchExpiryPage(){
  '<div class="panel"><div class="toolbar"><input class="search" id="batchExpirySearch" placeholder="Search material, batch, vendor, location…"><select id="batchExpiryStatus"><option value="">All statuses</option><option>Expired</option><option>Expiring within 30 days</option><option>OK</option><option>No expiry date</option></select><span class="tag">'+rows.length+' records</span></div><div class="table-wrap"><table><thead><tr><th>Material</th><th>Vendor / Company</th><th>Batch Number</th><th>Manufacturing Date</th><th>Expiry Date</th><th>Remaining Days / Status</th><th>Received Qty</th><th>Available Qty</th><th>Warehouse</th><th>Source</th><th>Action</th></tr></thead><tbody>'+batchExpiryRowsHTML(rows)+'</tbody></table></div></div>'+
  '<div class="muted batch-excel-help">Editable Excel download karein, Source Type aur Source Record ID ko change na karein. Data update karke Import Updated Excel se upload karein.</div>';
 }
-function exportBatchExpiryExcel(){
+function exportBatchExpiryExcel(template=false){
  if(!window.XLSX){alert("Excel library load nahi hui. Page refresh karke try karein.");return;}
  const headers=["Source Type","Source Record ID","Material Name","Vendor Name","Batch Number","Manufacturing Date","Expiry Date","Received Quantity","Available Quantity","Unit","Warehouse Location","Inward Item ID","Photo / Label Drive Link","Remark"];
  const rows=batchExpiryRecords().map(r=>[r.sourceType,r.sourceRecordId,r["Material Name"]||"",r["Vendor Name"]||r.Company||"",r["Batch Number"]||"",formatDateDisplay(r["Manufacturing Date"]),formatDateDisplay(r["Expiry Date"]),r["Received Quantity"]??"",r["Available Quantity"]??"",r.Unit||"",r["Warehouse Location"]||r["To Location"]||"",r.sourceType==="INWARD"?r.id:r["Inward Item ID"]||"",r["Photo / Label Drive Link"]||r["Photo / Document Link"]||"",r.Remark||r.Remarks||""]);
@@ -874,7 +874,8 @@ document.addEventListener("click",e=>{
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
- if(e.target.id==="downloadBatchExpiry"||e.target.id==="downloadBatchTemplate")exportBatchExpiryExcel();
+ if(e.target.id==="downloadBatchExpiry")exportBatchExpiryExcel(false);
+ if(e.target.id==="downloadBatchTemplate")exportBatchExpiryExcel(true);
  if(e.target.id==="importBatchExpiry")importBatchExpiryExcel(e.target.files?.[0]);
 });
 $("#pageContent").addEventListener("input",e=>{
