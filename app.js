@@ -715,7 +715,7 @@ function styleExcelWorksheet(ws,headerRow=0){
  ws["!rows"]=ws["!rows"]||[];
  ws["!rows"][headerRow]={hpt:30};
  ws["!freeze"]={xSplit:0,ySplit:headerRow+1,topLeftCell:"A"+(headerRow+2),activePane:"bottomLeft",state:"frozen"};
- delete ws["!autofilter"];
+ if(width>0&&rows.length>headerRow){\n  ws["!autofilter"]={ref:`A${headerRow+1}:${XLSX.utils.encode_col(width-1)}${rows.length}`};\n }
 }
 function exportMonthlyExcel(){
  const month=$("#reportMonth")?.value;
