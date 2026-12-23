@@ -172,3 +172,35 @@ dialog.inward-qc-dialog{height:92dvh;overflow:hidden;}
  dialog.inward-qc-dialog{height:94dvh;}
  .inward-qc-dialog #entryForm{height:94dvh;}
 }
+
+
+/* Final responsive polish: touch-friendly controls and readable register tables. */
+html{-webkit-text-size-adjust:100%}
+button,.nav-link,.module-card{touch-action:manipulation}
+.table-wrap{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.table-wrap table{width:max-content;min-width:100%}
+.table-wrap th{background:#edf3f7;color:#172b3a;font-weight:750}
+@media(max-width:700px){
+ .main{min-width:0;padding-left:12px;padding-right:12px}
+ .content{padding-top:14px}
+ .panel{padding:12px;border-radius:12px}
+ .toolbar{gap:7px}
+ .toolbar .search,.toolbar input{width:100%;min-width:0}
+ .top-actions{flex-wrap:wrap;gap:7px}
+ .top-actions button{min-height:40px}
+ .form-grid{gap:10px}
+ .field input,.field select,.field textarea{min-height:44px;font-size:16px}
+ .dialog-actions button{min-height:42px}
+ .table-wrap th,.table-wrap td{padding:9px 10px;font-size:11px}
+ .module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .module-card{min-width:0;overflow-wrap:anywhere}
+ .welcome h2{font-size:19px}
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stat-value{font-size:21px}
+}
+@media(max-width:380px){
+ .main{padding-left:9px;padding-right:9px}
+ .module-card{padding:10px}
+ .module-card small{font-size:10px}
+ .stats{gap:7px}
+}
