@@ -715,7 +715,9 @@ function styleExcelWorksheet(ws,headerRow=0){
  ws["!rows"]=ws["!rows"]||[];
  ws["!rows"][headerRow]={hpt:30};
  ws["!freeze"]={xSplit:0,ySplit:headerRow+1,topLeftCell:"A"+(headerRow+2),activePane:"bottomLeft",state:"frozen"};
- if(width>0&&rows.length>headerRow){\n  ws["!autofilter"]={ref:`A${headerRow+1}:${XLSX.utils.encode_col(width-1)}${rows.length}`};\n }
+ if(width>0&&rows.length>headerRow){
+  ws["!autofilter"]={ref:`A${headerRow+1}:${XLSX.utils.encode_col(width-1)}${rows.length}`};
+ }
 }
 function exportMonthlyExcel(){
  const month=$("#reportMonth")?.value;
