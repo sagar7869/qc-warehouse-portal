@@ -64,11 +64,19 @@ function formatDateDisplay(value,withTime=false){
 }
 function normalizeDateValue(value){
  const s=String(value??"").trim();if(!s)return "";
- let m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
- if(m)return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
+ let m=s.match(/^(\d{8})$/);
+ if(m){const raw=m[1],d=raw.slice(0,2),mo=raw.slice(2,4),y=raw.slice(4,8),key=inwardDateKey(d+"-"+mo+"-"+y);return key||s;}
+ m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+ if(m){const key=inwardDateKey(m[1]+"-"+m[2]+"-"+m[3]);return key||s;}
  m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
- if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+ if(m){const key=inwardDateKey(m[3]+"-"+m[2]+"-"+m[1]);return key||s;}
  return s;
+}
+function formatCompactDateInput(input){
+ const raw=String(input??"").trim(),digits=raw.replace(/\D/g,"");
+ if(digits.length!==8||raw.includes("-"))return null;
+ const d=digits.slice(0,2),mo=digits.slice(2,4),y=digits.slice(4,8);
+ return inwardDateKey(d+"-"+mo+"-"+y)?d+"-"+mo+"-"+y:null;
 }
 function inwardDateKey(value){
  if(value===null||value===undefined||value==="")return "";
@@ -692,6 +700,23 @@ function monthOfRecord(bucket,record){
  const date=field?(record[field]||(bucket==="batches"?record["Expiry Date"]:"")):record.at;
  return String(date||"").slice(0,7);
 }
+function styleExcelWorksheet(ws,headerRow=0){
+ const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:""});
+ const width=Math.max(0,...rows.map(row=>row.length));
+ ws["!cols"]=Array.from({length:width},(_,col)=>{
+  const longest=Math.max(10,...rows.map(row=>String(row[col]??"").replace(/\n/g," ").length));
+  return {wch:Math.min(Math.max(longest+2,12),46)};
+ });
+ for(let col=0;col<width;col++){
+  const address=XLSX.utils.encode_cell({r:headerRow,c:col});
+  if(!ws[address])continue;
+  ws[address].s={fill:{patternType:"solid",fgColor:{rgb:"EAF1F7"}},font:{bold:true,color:{rgb:"000000"}},alignment:{vertical:"center",horizontal:"left",wrapText:true},border:{bottom:{style:"thin",color:{rgb:"C8D4DF"}}}};
+ }
+ ws["!rows"]=ws["!rows"]||[];
+ ws["!rows"][headerRow]={hpt:30};
+ ws["!freeze"]={xSplit:0,ySplit:headerRow+1,topLeftCell:"A"+(headerRow+2),activePane:"bottomLeft",state:"frozen"};
+ delete ws["!autofilter"];
+}
 function exportMonthlyExcel(){
  const month=$("#reportMonth")?.value;
  if(!month){alert("Please select report month.");return;}
@@ -711,12 +736,12 @@ function exportMonthlyExcel(){
   ["Batch & Expiry",filtered.batches.length,filtered.batches.reduce((n,r)=>n+Number(r["Available Quantity"]||0),0)],
   ["Activity Log",filtered.activity.length,""]
  ];
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(summary),"Summary");
+ const summaryWs=XLSX.utils.aoa_to_sheet(summary);styleExcelWorksheet(summaryWs,4);XLSX.utils.book_append_sheet(wb,summaryWs,"Summary");
  for(const k of kinds){
   const rows=filtered[k];
   const data=rows.length?rows.map(r=>Object.fromEntries(Object.entries(r).map(([key,value])=>[key,DATE_FIELDS.has(key)?formatDateDisplay(value):key==="Last Updated"||key==="at"?formatDateDisplay(value,true):value]))): [{Note:"No records for selected month"}];
   const ws=XLSX.utils.json_to_sheet(data);
-  ws["!cols"]=Object.keys(data[0]).map(key=>({wch:Math.min(Math.max(key.length+4,14),32)}));
+  styleExcelWorksheet(ws,0);
   XLSX.utils.book_append_sheet(wb,ws,labels[k].slice(0,31));
  }
  XLSX.writeFile(wb,`QC_Monthly_Report_${month}.xlsx`);
@@ -738,8 +763,7 @@ function exportRegisterExcel(kind){
    const filename="QC_Daily_Inward_Filtered_"+todayISO()+".xlsx";
    if(!window.XLSX){downloadCsv(headers,matrix.slice(1).map(row=>Object.fromEntries(headers.map((key,i)=>[key,row[i]]))),filename);alert("Excel library load nahi hui, filtered data CSV mein download kiya gaya hai.");return;}
    const ws=window.XLSX.utils.aoa_to_sheet(matrix);
-   ws["!cols"]=headers.map(key=>({wch:Math.min(Math.max(key.length+4,14),36)}));
-   ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
+   styleExcelWorksheet(ws,0);
    const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,"QC Daily Inward");
    window.XLSX.writeFile(wb,filename);return;
   }
@@ -778,8 +802,7 @@ function exportRegisterExcel(kind){
   };
   const matrix=[headers,...sourceRows.map(record=>headers.map(key=>displayValue(record,key)))];
   const ws=window.XLSX.utils.aoa_to_sheet(matrix);
-  ws["!cols"]=headers.map(key=>{const longest=Math.max(String(key).length,...sourceRows.slice(0,150).map(r=>String(displayValue(r,key)??"").length));return {wch:Math.min(Math.max(longest+3,13),38)};});
-  ws["!autofilter"]={ref:window.XLSX.utils.encode_range({s:{r:0,c:0},e:{r:matrix.length-1,c:headers.length-1}})};
+  styleExcelWorksheet(ws,0);
   const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,(pageNames[kind]||kind).slice(0,31));
   window.XLSX.writeFile(wb,"QC_"+kind+"_Filtered_"+todayISO()+".xlsx");
  }catch(error){
@@ -826,6 +849,16 @@ $("#entryForm").addEventListener("change",e=>{
  if(e.target.name==="Replacement Done"){const card=e.target.closest(".return-module-card"),box=card?.querySelector(".return-replacement-fields");if(box)box.hidden=e.target.value!=="Yes";if(e.target.value!=="Yes")card?.querySelectorAll(".return-replacement-fields input,.return-replacement-fields select,.return-replacement-fields textarea").forEach(el=>el.value="");}
  if(e.target.name==="Return Material Status"){const card=e.target.closest(".return-module-card"),box=card?.querySelector(".return-hold-fields");if(box)box.hidden=e.target.value!=="Hold";const reason=box?.querySelector('[name="Hold Reason"]');if(reason){reason.required=e.target.value==="Hold";if(e.target.value!=="Hold")reason.value="";}}
 });
+$("#entryForm").addEventListener("input",e=>{
+ const field=e.target;
+ if(!field.name||!DATE_FIELDS.has(field.name))return;
+ const formatted=formatCompactDateInput(field.value);
+ if(formatted){field.value=formatted;try{field.setSelectionRange(formatted.length,formatted.length);}catch{}}
+});
+$("#entryForm").addEventListener("blur",e=>{
+ const field=e.target;
+ if(field.name&&DATE_FIELDS.has(field.name)){const formatted=formatCompactDateInput(field.value);if(formatted)field.value=formatted;}
+},true);
 $("#entryForm").addEventListener("submit",saveForm);
 $("#entryDialog").querySelectorAll('[value="cancel"]').forEach(button=>button.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;}));
 $("#entryDialog").querySelector(".dialog-head .icon-btn")?.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;});
@@ -834,5 +867,17 @@ $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("op
  window.setInterval(()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();},60000);
  window.addEventListener("focus",()=>{if(cloudUser&&cloudReady)reconcileReturnMaterialsWithSheet();});
  $("#today").textContent=formatDateDisplay(todayISO());
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{
+ event.preventDefault();deferredInstallPrompt=event;
+ const button=$("#installAppButton");if(button)button.hidden=false;
+});
+$("#installAppButton")?.addEventListener("click",async()=>{
+ if(!deferredInstallPrompt){alert("Chrome menu (⋮) खोलें और Install app / Add to Home screen चुनें.");return;}
+ deferredInstallPrompt.prompt();
+ await deferredInstallPrompt.userChoice;
+ deferredInstallPrompt=null;
+});
+window.addEventListener("appinstalled",()=>{const button=$("#installAppButton");if(button)button.hidden=true;});
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();
