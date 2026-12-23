@@ -617,6 +617,7 @@ function openForm(kind, record=null){
  let req=extra===true||extra==="damageMaterials", opts=extra==="damageMaterials"?damageMaterialOptions():Array.isArray(extra)?extra:[];
  const hint=kind==="returnMaterials"?(returnLineHints[label]||""):"";
  let input=type==="textarea"?'<textarea name="'+label+'" '+(hint?'placeholder="Enter one module per line" ':"")+(req?"required":"")+'></textarea>':type==="select"?'<select name="'+label+'" '+(req?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>':'<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' '+(req?"required":"")+'>';
+ if(kind==="movement"&&label==="From Location")input='<input name="From Location" type="text" list="movementFromLocationOptions" required placeholder="Select or type location"><datalist id="movementFromLocationOptions"><option value="WH-Nagpur"></option></datalist>';
  if((kind==="warehouseDamage"||kind==="vendorDamage")&&label==="Material Name")input='<select name="Material Name" required><option value="">Select material…</option>'+opts.map(o=>'<option value="'+escapeHTML(o)+'">'+escapeHTML(o)+'</option>').join("")+'<option value="__add_new__">＋ Add new material</option></select><input name="Custom Material Name" type="text" placeholder="Enter new material name" hidden>';
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
  }).join("");
