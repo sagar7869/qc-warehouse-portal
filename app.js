@@ -435,6 +435,7 @@ function render(){
  const preservedControls = samePage ? [...$("#pageContent").querySelectorAll("input,select,textarea")].map((el,index)=>({
   id:el.id||"",name:el.name||"",index,value:el.value,checked:el.checked,type:el.type
  })) : [];
+ const preservedTableScroll = samePage ? [...$("#pageContent").querySelectorAll(".table-wrap")].map((el,index)=>({index,left:el.scrollLeft,top:el.scrollTop})) : [];
  document.querySelector(".app-shell")?.classList.toggle("return-material-page",currentPage==="returnMaterials");
  $("#pageTitle").textContent=pageNames[currentPage];
  const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
@@ -446,6 +447,7 @@ function render(){
  batches:()=>batchExpiryPage()
 }[currentPage]||dashboard)();
  $("#pageContent").innerHTML=content;
+ if(samePage) preservedTableScroll.forEach(saved=>{const el=$("#pageContent").querySelectorAll(".table-wrap")[saved.index];if(el){el.scrollLeft=saved.left;el.scrollTop=saved.top;}});
  if(samePage) preservedControls.forEach(saved=>{
   let el=saved.id?$("#"+CSS.escape(saved.id)):null;
   if(!el&&saved.name)el=[...$("#pageContent").querySelectorAll("[name]")].filter(node=>node.name===saved.name)[saved.index]||null;
