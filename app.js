@@ -315,6 +315,39 @@ function save(){
   Promise.all(writes).catch(error=>{console.error("Firestore save failed:",error);alert("Record browser mein save hua, lekin Firebase sync fail hua. Internet aur Firestore Rules check karein.");});
  }
 }
+function showToast(title,message,tone="success"){
+ let host=document.getElementById("toastHost");
+ if(!host){host=document.createElement("div");host.id="toastHost";host.className="toast-host";document.body.appendChild(host);}
+ const toast=document.createElement("div");toast.className="toast "+tone;
+ const heading=document.createElement("b");heading.textContent=title;
+ const detail=document.createElement("span");detail.textContent=message;
+ toast.append(heading,detail);host.appendChild(toast);
+ window.setTimeout(()=>{toast.classList.add("toast-hide");window.setTimeout(()=>toast.remove(),250);},4200);
+}
+async function finishRecordSave(records,bucket,sheetBucket=null){
+ const saved=(records||[]).filter(Boolean);
+ saved.forEach(record=>pendingRecords.set(record.id,{bucket,record}));
+ localStorage.setItem(storeKey,JSON.stringify(state));
+ const optionRecord=(state.damageMaterialOptions||[]).find(record=>record.id==="damage-material-options");
+ $("#entryDialog").close();editingRecordId=null;render();
+ showToast("Data Submitted","Record register mein turant add ho gaya.");
+ try{
+  if(cloudUser&&cloudReady){
+   const writes=saved.map(record=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
+   if(optionRecord)writes.push(setDoc(doc(userRecordsRef(),optionRecord.id),{bucket:"damageMaterialOptions",record:optionRecord}));
+   for(const activityRecord of (state.activity||[]).slice(0,saved.length))writes.push(setDoc(doc(userRecordsRef(),activityRecord.id),{bucket:"activity",record:activityRecord}));
+   await Promise.all(writes);
+   saved.forEach(record=>pendingRecords.delete(record.id));
+  }else showToast("Cloud Sync Pending","Firebase connection confirm nahi hai.","warning");
+ }catch(error){
+  console.error("Record cloud save failed:",error);
+  showToast("Cloud Sync Failed","Record local register mein hai, lekin Firebase sync complete nahi hua.","warning");
+ }
+ if(sheetBucket){
+  try{await Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket)));showToast("Sheet Updated Successfully","Google Sheet mein record verify ho gaya.");}
+  catch(error){showToast("Sheet Update Failed","Portal mein record dikh raha hai, lekin Google Sheet update verify nahi hua.","warning");}
+ }
+}
 function log(action,kind,id,details){state.activity.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),action,kind,recordId:id,details});}
 function uid(prefix){return prefix+"-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,6).toUpperCase();}
 function escapeHTML(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
