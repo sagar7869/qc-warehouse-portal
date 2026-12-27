@@ -95,13 +95,13 @@ function inwardDateKey(value){
  return String(y).padStart(4,"0")+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0");
 }
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[]}');
-state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= [];
+state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= []; state.deletedRecords ||= [];
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const pendingRecords = new Map();
 let sheetSyncInFlight = null;
 const SHEET_TWO_WAY_BUCKETS = ["movements","returnMaterials","structureReturns","otherMaterialReturns","warehouseDamage","vendorDamage","elTests"];
 const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",elTests:"EL Test Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
-const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity"];
+const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity","deletedRecords"];
 const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Bracing","Pipe","Inverter","ACDB","DCDB","Earthing Rod"];
 function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];ensureMasterDatalists();}
@@ -208,9 +208,10 @@ async function reconcileSheetBucketWithPortal(bucket){
  const result=await response.json();
  if(!result.success)throw new Error(result.error||"Google Sheet read failed.");
  const sheetRows=Array.isArray(result.records)?result.records:[];
- const cloudRows=state[bucket]||[];
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
+ const deletedIds=new Set((state.deletedRecords||[]).filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));
+ const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
  // Match older Module Return rows that predate the hidden unique ID column.
  const normalizedSheetRows=bucket==="movements"?sheetRows.map(row=>({...row,"Movement Date":row["Date"]||"","Quantity":row["Quantity"]??"","Dispatch Quantity":row["Quantity"]??"","Dispatch Status":row["Dispatch Status"]||"","Movement Type":row["Shipment Type"]||"","Movement Record ID":row["Movement Record ID"]||row.id})):bucket==="warehouseDamage"||bucket==="vendorDamage"?sheetRows.map(row=>({...row,"Damage Record ID":row["Damage Record ID"]||row.id,"Damage ID":row["Damage ID"]||row.id})):bucket==="returnMaterials"?sheetRows.map(row=>{
@@ -221,7 +222,8 @@ async function reconcileSheetBucketWithPortal(bucket){
   const legacy=cloudRows.find(cloud=>String(cloud["Return Code"]||"").trim()===code&&String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial);
   return legacy?{...row,id:legacy.id,[idHeader]:legacy[idHeader]||legacy.id}:row;
  }):bucket==="structureReturns"?sheetRows.map(row=>({...row,"Material Category":"Structure",Quantity:row.Quantity??row["Return Quantity"]??"", "Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
- const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id));
+ for(const row of normalizedSheetRows){const rowId=getId(row);if(rowId&&deletedIds.has(rowId))syncSheetRecord({id:rowId},bucket,"delete").catch(error=>console.warn("Deleted Sheet row cleanup retry failed:",bucket,rowId,error));}
+ const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id&&!deletedIds.has(id)));
  const merged=[];
  for(const [id,sheetRow] of sheetById){
   const cloud=cloudById.get(id);
@@ -243,9 +245,10 @@ async function reconcileSheetBucketWithPortal(bucket){
    else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
   }
  }
+ const changed=JSON.stringify(state[bucket]||[])!==JSON.stringify(merged);
  state[bucket]=merged;
  localStorage.setItem(storeKey,JSON.stringify(state));
- if(document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
+ if(changed&&document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
  console.info("Two-way Google Sheet sync completed:",bucket,merged.length);
  return merged.length;
 }
@@ -286,6 +289,9 @@ async function initializeCloud(user){
     }
   }
   await Promise.all(uploads);
+  const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].map(item=>[item.id,item]));
+  merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+  for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
   state = merged;
   localStorage.setItem(storeKey, JSON.stringify(state));
   cloudReady = true;
@@ -300,6 +306,9 @@ async function initializeCloud(user){
      const index=list.findIndex(record=>record.id===id);
      if(index>=0)list[index]=item.record;else list.unshift(item.record);
     }
+    const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].map(item=>[item.id,item]));
+    latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+    for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
@@ -387,6 +396,11 @@ function expiryLabel(days){
  if(days<=7)return `Expires in ${days} day(s)`;
  return `Expires in ${days} day(s)`;
 }
+function recentlyDeletedPanel(){
+ const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+ const rows=items.map(item=>"<tr><td>"+escapeHTML(item.record?.["Material Name"]||item.record?.["Return Code"]||item.record?.["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>").join("");
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+'/20 saved</span></div><div class="muted" style="margin:-5px 0 12px">Last 20 deleted entries. Older entries are automatically cleared.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+}
 function dashboard(){
  const t=totals();
  const expiring=state.batches.map(x=>({...x,daysLeft:daysUntilExpiry(x["Expiry Date"])})).filter(x=>x.daysLeft!==null&&x.daysLeft<=30).sort((a,b)=>a.daysLeft-b.daysLeft);
@@ -412,7 +426,7 @@ function dashboard(){
  ${tile("↺","Activity Log","Created and updated record history","activity")}
  </div>
  <div class="panel"><div class="panel-head"><h3>Expiry alerts</h3><button class="secondary" data-goto="batches">View batches</button></div><div class="stats"><div class="stat"><div class="stat-label">Expired</div><div class="stat-value" style="color:var(--red)">${expired}</div><div class="stat-note">Immediate action</div></div><div class="stat"><div class="stat-label">Due in 7 days</div><div class="stat-value" style="color:var(--amber)">${urgent}</div><div class="stat-note">Urgent watch</div></div><div class="stat"><div class="stat-label">Due in 8–30 days</div><div class="stat-value">${upcoming}</div><div class="stat-note">Upcoming expiry</div></div></div><div class="table-wrap"><table><thead><tr><th>Material</th><th>Batch</th><th>Expiry Date</th><th>Available Qty</th><th>Status</th></tr></thead><tbody>${expiryRows}</tbody></table></div></div>
- <div class="panel"><div class="panel-head"><h3>Recent inward entries</h3><button class="secondary" data-goto="inward">View all</button></div>${tableFor("inward",state.inward.slice(0,5))}</div>`;
+ ${recentlyDeletedPanel()}<div class="panel"><div class="panel-head"><h3>Recent inward entries</h3><button class="secondary" data-goto="inward">View all</button></div>${tableFor("inward",state.inward.slice(0,5))}</div>`;
 }
 function stat(label,value,note,tone=""){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" ${tone==="red"?'style="color:var(--red)"':tone==="amber"?'style="color:var(--amber)"':""}>${Number(value).toLocaleString("en-IN")}</div><div class="stat-note">${note}</div></div>`;}
 function tile(icon,title,desc,page){return `<button class="module-card" data-goto="${page}"><div class="module-icon">${icon}</div><b>${title}</b><small>${desc}</small></button>`;}
@@ -626,6 +640,7 @@ function render(){
   id:el.id||"",name:el.name||"",index,value:el.value,checked:el.checked,type:el.type
  })) : [];
  const preservedTableScroll = samePage ? [...$("#pageContent").querySelectorAll(".table-wrap")].map((el,index)=>({index,left:el.scrollLeft,top:el.scrollTop})) : [];
+ const preservedSelections = samePage ? new Set([...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>el.dataset.selectRecord+":"+el.dataset.id)) : new Set();
  document.querySelector(".app-shell")?.classList.toggle("return-material-page",currentPage==="returnMaterials");
  $("#pageTitle").textContent=pageNames[currentPage];
  const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
@@ -648,8 +663,9 @@ function render(){
   if(el.type==="checkbox"||el.type==="radio")el.checked=saved.checked;
   else el.value=saved.value;
  });
- lastRenderedPage=currentPage;
  if(samePage&&["inward","movement","damageMaterials","returnMaterials","elTest"].includes(currentPage))refreshCurrentFilteredResults();
+ if(samePage){const boxes=[...$("#pageContent").querySelectorAll('input[data-select-record]')];boxes.forEach(cb=>cb.checked=preservedSelections.has(cb.dataset.selectRecord+":"+cb.dataset.id));$("#pageContent").querySelectorAll(".table-wrap").forEach(table=>{const rows=[...table.querySelectorAll('input[data-select-record]')],all=table.querySelector("[data-select-all]");if(all){all.checked=rows.length>0&&rows.every(cb=>cb.checked);all.indeterminate=rows.some(cb=>cb.checked)&&!all.checked;}});$("#pageContent").querySelectorAll("[data-selection-count]").forEach(el=>{const panel=el.closest(".panel")||$("#pageContent");el.textContent=panel.querySelectorAll('input[data-select-record]:checked').length+" selected";});}
+ lastRenderedPage=currentPage;
  $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
 function inwardFieldHTML(label,type,extra,name,value=""){
@@ -1050,35 +1066,30 @@ function exportCsv(selectedKind=null){
  const csv=[keys.join(","),...rows.map(r=>keys.map(k=>"\""+String(r[k]??"").replace(/"/g,'""')+"\"").join(","))].join("\r\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="QC_Master_Backup_"+todayISO()+".csv";a.click();URL.revokeObjectURL(a.href);
 }
+async function restoreDeletedRecord(deletedId){
+ const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
+ if((state[entry.bucket]||[]).some(record=>record.id===entry.originalId)){showToast("Already restored","This record is already in the register.","warning");return;}
+ const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};state[entry.bucket]=[record,...(state[entry.bucket]||[])];state.deletedRecords=(state.deletedRecords||[]).filter(item=>item.id!==deletedId);
+ log("RESTORED",entry.bucket,record.id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
+ const tasks=[];if(cloudUser&&cloudReady){tasks.push(setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record}));tasks.push(deleteDoc(doc(userRecordsRef(),deletedId)));}
+ if(entry.bucket==="inward"||entry.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))tasks.push(syncSheetRecord(record,entry.bucket,"upsert"));
+ const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Restored in app","Cloud or Google Sheet sync needs attention.","warning");else showToast("Record Restored","Record wapas register aur connected sheet mein add ho gaya.");
+}
 async function deleteSelectedRecords(){
  const selected=[...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>({bucket:el.dataset.selectRecord,id:el.dataset.id}));
  if(!selected.length){alert("Pehle kam se kam ek record select karein.");return;}
- if(!confirm(selected.length+" selected record(s) permanently delete karne hain? Cloud portal aur connected Google Sheet se bhi remove ho sakte hain."))return;
- const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting 0/"+selected.length+"…";}
- try{
-  const jobs=selected.map(async item=>{
-   const record=(state[item.bucket]||[]).find(x=>x.id===item.id);
-   if(!record)return {item,skipped:true};
-   const tasks=[];
-   if(cloudUser&&cloudReady)tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));
-   if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))tasks.push(syncSheetRecord(record,item.bucket,"delete"));
-   await Promise.all(tasks);
-   return {item,record};
-  });
-  let completed=0;
-  const results=await Promise.allSettled(jobs);
-  const failed=[];
-  results.forEach((result,index)=>{
-   if(result.status==="fulfilled"){
-    const value=result.value;if(!value.skipped){const {item,record}=value;state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
-    completed++;
-   }else{failed.push(selected[index]);console.error("Selected record delete failed:",selected[index],result.reason);}
-   if(button)button.textContent="Deleting "+completed+"/"+selected.length+"…";
-  });
-  save();render();
-  if(failed.length)alert(completed+" record(s) deleted. "+failed.length+" record(s) could not be deleted; please retry those records.");
-  else alert(completed+" selected record(s) deleted successfully.");
- }catch(error){console.error("Bulk delete failed:",error);save();render();alert("Selected records delete nahi ho paye. Internet / sheet sync check karein.");}
+ if(!confirm(selected.length+" selected record(s) delete karke Recently Deleted mein rakhne hain? Last 20 entries restore ki ja sakengi."))return;
+ const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting…";}
+ const now=new Date().toISOString(),removed=[],pruned=[];
+ for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;const entry={id:uid("DEL"),originalId:item.id,bucket:item.bucket,record,deletedAt:now};removed.push({item,record,entry});}
+ if(!removed.length){if(button){button.disabled=false;button.textContent="Delete Selected";}return;}
+ state.deletedRecords=[...removed.map(x=>x.entry),...(state.deletedRecords||[])].sort((a,b)=>Date.parse(b.deletedAt)-Date.parse(a.deletedAt));if(state.deletedRecords.length>20)pruned.push(...state.deletedRecords.splice(20));
+ for(const {item,record} of removed){state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
+ localStorage.setItem(storeKey,JSON.stringify(state));render();
+ const tasks=[];if(cloudUser&&cloudReady){for(const {item,entry} of removed){tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}for(const entry of pruned)tasks.push(deleteDoc(doc(userRecordsRef(),entry.id)));}
+ for(const {item,record} of removed){if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))tasks.push(syncSheetRecord(record,item.bucket,"delete"));}
+ const results=await Promise.allSettled(tasks),failed=results.filter(result=>result.status==="rejected");if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
+ if(failed.length){console.error("Bulk delete operations failed:",failed);showToast("Delete saved in app",removed.length+" record(s) hidden. Some cloud/Sheet cleanup requests need retry.","warning");}else showToast("Records moved to Recently Deleted",removed.length+" record(s) deleted. Restore them from the home screen.");
 }
 document.addEventListener("change",e=>{
  if(e.target.matches("[data-select-all]")){const table=e.target.closest(".table-wrap");table?.querySelectorAll('input[data-select-record]').forEach(cb=>cb.checked=e.target.checked);}
@@ -1090,6 +1101,7 @@ document.addEventListener("change",e=>{
  }
 });
 document.addEventListener("click",e=>{
+ const restoreDeleted=e.target.closest("[data-restore-deleted]");if(restoreDeleted){restoreDeletedRecord(restoreDeleted.dataset.restoreDeleted);return;}
  const bulkDelete=e.target.closest("[data-delete-selected]");if(bulkDelete){deleteSelectedRecords();return;}
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
  const addStructure=e.target.closest("#addStructureGroup");if(addStructure){const list=$("#structureGroupList");list.insertAdjacentHTML("beforeend",renderStructureGroupCard(list.querySelectorAll(".structure-group-card").length,{}));return;}
