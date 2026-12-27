@@ -841,7 +841,7 @@ function openForm(kind, record=null){
  $("#entryDialog").classList.remove("inward-qc-dialog");$("#entryDialog .dialog-head .eyebrow").textContent="NEW RECORD";
  if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
- $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",elTest:"New EL Test entry",issues:"New quality issue / hold / return",batches:"Add batch details",warehouseDamage:"New warehouse damage entry",vendorDamage:"New vendor damage entry"})[kind];
+ $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",elTest:"New EL Test entry",kitting:"New Kitting Item entry",issues:"New quality issue / hold / return",batches:"Add batch details",warehouseDamage:"New warehouse damage entry",vendorDamage:"New vendor damage entry"})[kind];
  const returnLineHints={
   "Original Serial Number":"Har module ka serial number alag line mein likhein. Example: MOD-001, next line MOD-002.",
   "Return Reason":"Serial Number ke same order mein har module ka reason alag line mein likhein.",
