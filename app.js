@@ -143,8 +143,22 @@ async function loadCompanyNameOptions(){
  }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded","Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
 }
 
+async function loadKittingKitNameOptions(){
+ try{
+  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=kittingNames&t="+Date.now(),{method:"GET",cache:"no-store"});
+  if(!response.ok)throw new Error("Kit Name master read failed: "+response.status);
+  const result=await response.json();
+  if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Kit Name master list unavailable.");
+  kittingKitNameOptions=[...new Map(result.names.map(v=>String(v||"").trim()).filter(Boolean).map(v=>[v.toLowerCase(),v])).values()];
+  let list=document.getElementById("kittingKitNameOptions");
+  if(!list){list=document.createElement("datalist");list.id="kittingKitNameOptions";document.body.appendChild(list);}
+  setDatalistOptions("kittingKitNameOptions",kittingKitNameOptions);
+ }catch(error){console.warn("Kitting Kit Name options unavailable:",error);if(typeof showToast==="function")showToast("Kit Name List Not Loaded","Check company tabs and deploy updated Apps Script.","warning");}
+}
+
 function sheetRecord(record,bucket="inward"){
  if(bucket==="elTests") return {"Date":record["Date"]||"","Warehouse":record["Warehouse"]||"","No. of Module":record["No. of Module"]??"","Defected":record["Defected"]??"","Remark":record["Remark"]||"","Data Link":record["Data Link"]||"","EL Test Record ID":record["EL Test Record ID"]||record.id,"Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString()};
+ if(bucket==="kitting") return {"Date":record["Date"]||"","Kit Name":record["Kit Name"]||"","Total Qty":record["Total Qty"]??"","Total Bag":record["Total Bag"]??"","Checked":record["Checked"]??"","Damage/Defect":record["Damage/Defect"]??"","Defect Type":record["Defect Type"]||"","Hold":record["Hold"]??"","Reject":record["Reject"]??"","Remark":record["Remark"]||"","Photo/Video":record["Photo/Video"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString(),"Kitting Record ID":record["Kitting Record ID"]||record.id};
  if(bucket==="kitting") return {"Date":record["Date"]||"","Kit Name":record["Kit Name"]||"","Total Qty":record["Total Qty"]??"","Total Bag":record["Total Bag"]??"","Checked":record["Checked"]??"","Damage/Defect":record["Damage/Defect"]??"","Defect Type":record["Defect Type"]||"","Hold":record["Hold"]??"","Reject":record["Reject"]??"","Remark":record["Remark"]||"","Photo/Video":record["Photo/Video"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString(),"Kitting Record ID":record["Kitting Record ID"]||record.id};
  if(bucket==="movements") return {"Date":record["Movement Date"]||record["Date"]||"","From Location":record["From Location"]||"","To Location":record["To Location"]||"","Invoice / MTR Number":record["Invoice / MTR Number"]||record["MTR Number"]||record["Invoice Number"]||record["Challan Number"]||"","Material Name":record["Material Name"]||"","Quantity":record["Quantity"]??record["Dispatch Quantity"]??"","Invoice Date":record["Invoice Date"]||"","Vehicle Number":record["Vehicle Number"]||"","Dispatch Status":record["Dispatch Status"]||record["Loading Status"]||record["Status"]||"","Remarks":record["Remarks"]||record["Remark"]||"","Photo / Document Link":record["Photo / Document Link"]||record["Photo / Challan Drive Link"]||"","Last Updated":record.updatedAt||record["Last Updated"]||new Date().toISOString(),"Shipment Type":record["Shipment Type"]||record["Movement Type"]||"","Movement Record ID":record["Movement Record ID"]||record.id};
  if(bucket==="warehouseDamage"||bucket==="vendorDamage") {const headers=bucket==="warehouseDamage"?["Damage ID","Date","Material Name","Company / Make","Model / Wattage / Size","Serial Number / Batch Number","Damage Quantity","Unit","Damage Type","Damage Reason / Details","Warehouse Location","Damage Identified At","Reference Invoice / MTR","Vehicle Number","Action Taken","Damage Status","Remarks","Photo / Document Link","Last Updated"]:["Damage ID","Date","Material Name","Company / Make","Model / Wattage / Size","Serial Number / Batch Number","Damage Quantity","Unit","Damage Type","Damage Reason / Details","Vendor Name","Vendor Invoice Number","Invoice Date","Vehicle Number","Received At Warehouse","Replacement / Return Details","Action Taken","Damage Status","Remarks","Photo / Document Link","Last Updated"];const mapped={};headers.forEach(key=>mapped[key]=record[key]??"");mapped["Damage ID"]=record["Damage ID"]||record.id;mapped["Last Updated"]=record.updatedAt||record["Last Updated"]||new Date().toISOString();mapped["Damage Record ID"]=record["Damage Record ID"]||record.id;return mapped;}
@@ -838,6 +852,7 @@ function openForm(kind, record=null){
  let req=extra===true||extra==="damageMaterials", opts=extra==="damageMaterials"?damageMaterialOptions():Array.isArray(extra)?extra:[];
  const hint=kind==="returnMaterials"?(returnLineHints[label]||""):"";
  let input=type==="textarea"?'<textarea name="'+label+'" '+(hint?'placeholder="Enter one module per line" ':"")+(req?"required":"")+'></textarea>':type==="select"?'<select name="'+label+'" '+(req?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>':'<input name="'+label+'" type="'+type+'" '+(type==="date"?"":"")+' '+(req?"required":"")+'>';
+ if(kind==="kitting"&&label==="Kit Name")input='<input name="Kit Name" type="text" list="kittingKitNameOptions" autocomplete="off" required placeholder="Select or type kit name">';
  if(kind==="movement"&&(label==="From Location"||label==="To Location"))input='<input name="'+label+'" type="text" list="warehouseNameOptions" required placeholder="Select or type warehouse">';
  if((kind==="warehouseDamage"||kind==="vendorDamage")&&label==="Material Name")input='<input name="Material Name" type="text" list="itemNameOptions" required placeholder="Select or type material name">';
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
@@ -1224,4 +1239,5 @@ $("#entryDialog").addEventListener("focusin",event=>{
  if(field.hasAttribute("list"))field.setAttribute("autocomplete","off");
 });
 loadCompanyNameOptions();
+loadKittingKitNameOptions();
 render();
