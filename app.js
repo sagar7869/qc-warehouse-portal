@@ -238,7 +238,7 @@ async function reconcileSheetBucketWithPortal(bucket){
  // Successful sheet read + missing ID = row deleted in the Google Sheet.
  for(const [id,cloud] of cloudById){
   if(!sheetById.has(id)){
-   if(["movements","warehouseDamage","vendorDamage","elTests"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
+   if(["movements","warehouseDamage","vendorDamage"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
    else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
   }
  }
@@ -652,7 +652,7 @@ function render(){
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
  const safe=escapeHTML(value??"");
- let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} ${label==="Material Name"?"list=\"itemNameOptions\" autocomplete=\"off\"":""} value="${type==="date"?formatDateDisplay(safe):safe}" ${req?"required":""}>`;
+ let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"":""} ${label==="Material Name"?"list=\"itemNameOptions\" autocomplete=\"off\"":""} value="${type==="date"?(normalizeDateValue(value)||todayISO()):safe}" ${req?"required":""}>`;
  const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
@@ -697,7 +697,7 @@ function returnFieldHTML(label,value="",required=false,extraClass=""){
  let input="";
  if(type==="textarea")input='<textarea name="'+label+'" '+(required?"required":"")+'>'+safe+'</textarea>';
  else if(type==="select")input='<select name="'+label+'" '+(required?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option value="'+escapeHTML(o)+'" '+(String(value)===o?"selected":"")+'>'+escapeHTML(o)+'</option>').join("")+'</select>';
- else input='<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' value="'+(type==="date"?formatDateDisplay(safe):safe)+'" '+(required?"required":"")+'>';
+ else input='<input name="'+label+'" type="'+type+'" '+(type==="date"?"":"")+' value="'+(type==="date"?(normalizeDateValue(value)||todayISO()):safe)+'" '+(required?"required":"")+'>';
  return '<div class="field '+(type==="textarea"?"full ":"")+(extraClass||"")+'"><label>'+label+(required?" *":"")+'</label>'+input+'</div>';
 }
 function returnModuleCard(index,record={}){
@@ -806,17 +806,13 @@ function openForm(kind, record=null){
  $("#dialogFields").innerHTML=schema.map(([label,type,extra])=>{
  let req=extra===true||extra==="damageMaterials", opts=extra==="damageMaterials"?damageMaterialOptions():Array.isArray(extra)?extra:[];
  const hint=kind==="returnMaterials"?(returnLineHints[label]||""):"";
- let input=type==="textarea"?'<textarea name="'+label+'" '+(hint?'placeholder="Enter one module per line" ':"")+(req?"required":"")+'></textarea>':type==="select"?'<select name="'+label+'" '+(req?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>':'<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' '+(req?"required":"")+'>';
+ let input=type==="textarea"?'<textarea name="'+label+'" '+(hint?'placeholder="Enter one module per line" ':"")+(req?"required":"")+'></textarea>':type==="select"?'<select name="'+label+'" '+(req?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>':'<input name="'+label+'" type="'+type+'" '+(type==="date"?"":"")+' '+(req?"required":"")+'>';
  if(kind==="movement"&&(label==="From Location"||label==="To Location"))input='<input name="'+label+'" type="text" list="warehouseNameOptions" required placeholder="Select or type warehouse">';
  if((kind==="warehouseDamage"||kind==="vendorDamage")&&label==="Material Name")input='<input name="Material Name" type="text" list="itemNameOptions" required placeholder="Select or type material name">';
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
  }).join("");
- if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
- if(kind==="warehouseDamage"||kind==="vendorDamage"){if(!record)$('[name="Date"]').value=formatDateDisplay(todayISO());}
- else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
- else if(kind==="elTest"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
- else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
- else if(kind==="warehouseDamage"||kind==="vendorDamage"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
+ if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?normalizeDateValue(value):value??"";}}
+ $("#dialogFields").querySelectorAll('input[type="date"]').forEach(input=>{if(!input.value)input.value=todayISO();});
  else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
  if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
  ensureMasterDatalists();
@@ -1164,6 +1160,7 @@ $("#installAppButton")?.addEventListener("click",async()=>{
 window.addEventListener("appinstalled",()=>{const button=$("#installAppButton");if(button)button.hidden=true;});
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 ensureMasterDatalists();
+$("#entryDialog").addEventListener("click",event=>{const field=event.target.closest?.(".field");const input=field?.querySelector('input[type="date"]');if(input&&event.target!==input&&typeof input.showPicker==="function"){try{input.showPicker();}catch(_){}}});
 $("#entryDialog").addEventListener("focusin",event=>{
  const field=event.target;if(!(field instanceof HTMLInputElement))return;
  ensureMasterDatalists();
