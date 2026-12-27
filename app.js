@@ -425,21 +425,22 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
  const optionRecord=(state.damageMaterialOptions||[]).find(record=>record.id==="damage-material-options");
  $("#entryDialog").close();editingRecordId=null;render();
  showToast("Data Submitted","Record register mein turant add ho gaya.");
- try{
-  if(cloudUser&&cloudReady){
-   const writes=saved.map(record=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
-   if(optionRecord)writes.push(setDoc(doc(userRecordsRef(),optionRecord.id),{bucket:"damageMaterialOptions",record:optionRecord}));
-   for(const activityRecord of (state.activity||[]).slice(0,saved.length))writes.push(setDoc(doc(userRecordsRef(),activityRecord.id),{bucket:"activity",record:activityRecord}));
-   await Promise.all(writes);
-   saved.forEach(record=>pendingRecords.delete(record.id));
-  }else showToast("Cloud Sync Pending","Firebase connection confirm nahi hai.","warning");
- }catch(error){
-  console.error("Record cloud save failed:",error);
-  showToast("Cloud Sync Failed","Record local register mein hai, lekin Firebase sync complete nahi hua.","warning");
- }
+ if(cloudUser&&cloudReady){
+  const writes=saved.map(record=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
+  if(optionRecord)writes.push(setDoc(doc(userRecordsRef(),optionRecord.id),{bucket:"damageMaterialOptions",record:optionRecord}));
+  for(const activityRecord of (state.activity||[]).slice(0,saved.length))writes.push(setDoc(doc(userRecordsRef(),activityRecord.id),{bucket:"activity",record:activityRecord}));
+  Promise.all(writes).then(()=>saved.forEach(record=>pendingRecords.delete(record.id))).catch(error=>{
+   console.error("Record cloud save failed:",error);
+   showToast("Cloud Sync Failed","Record local register mein hai; Firebase sync retry karein.","warning");
+  });
+ }else showToast("Cloud Sync Pending","Firebase connection confirm nahi hai.","warning");
  if(sheetBucket){
-  try{await Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket,"upsert",true)));showToast("Sheet Updated Successfully","Google Sheet mein record verify ho gaya.");}
-  catch(error){showToast("Sheet Update Failed","Portal mein record dikh raha hai, lekin Google Sheet update verify nahi hua.","warning");}
+  Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket,"upsert",true))).then(()=>{
+   showToast("Sheet Updated Successfully","Google Sheet mein record verify ho gaya.");
+  }).catch(error=>{
+   console.warn("Record Sheet sync failed:",error);
+   showToast("Sheet Update Failed","Portal mein record dikh raha hai, lekin Google Sheet update verify nahi hua.","warning");
+  });
  }
 }
 function log(action,kind,id,details){state.activity.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),action,kind,recordId:id,details});}
