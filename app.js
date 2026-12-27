@@ -516,12 +516,17 @@ function refreshReturnRegister(){const category=$("#returnMaterialCategory")?.va
 function returnMaterialPage(){const rows=state.returnMaterials||[];return `<div class="welcome"><div><div class="eyebrow">RETURN REGISTER</div><h2>Return Material</h2><div class="muted">Track site, O&M and customer returns, replacement details, approvals and final material status.</div></div><div class="top-actions"><button class="secondary" data-return-sync>↻ Sync Sheet</button><button class="secondary" data-export-kind="returnMaterials">↓ Export register</button><button class="primary" data-add="returnMaterials">＋ Add return material</button></div></div><div class="panel"><div class="form-grid"><div class="field"><label>Month</label><input id="returnMonth" type="month"></div><div class="field"><label>Material Category</label><select id="returnMaterialCategory"><option value="">All categories</option><option>Module</option><option>Structure</option><option>Cable</option><option>Earthing</option><option>Electrical</option><option>Other</option></select></div><div class="field"><label>Material Name</label><select id="returnMaterialName"><option value="">All materials</option>${[...new Set(rows.map(r=>String(r["Material Name"]||"").trim()).filter(Boolean))].sort().map(n=>`<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("")}</select></div><div class="field"><label>Return Material Status</label><select id="returnStatus"><option value="">All statuses</option><option>Fresh</option><option>Scrap</option><option>O&amp;M Warehouse</option><option>Hold</option></select></div><div class="field full"><label>Search return records</label><input id="returnSearch" placeholder="Search Return Code, Site ID, serial number, material, DRET ID…"></div></div><div class="toolbar"><span class="tag" id="returnCount">${rows.length+(state.structureReturns||[]).length} records</span></div><div id="returnRegisterTable"><div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",rows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",state.structureReturns||[])}</div></div></div>`;}
 let lastRenderedPage = null;
 function setupCompactFilterPanel(){
- const panel=$("#pageContent .inward-filter-panel");if(!panel)return;
+ let panel=$("#pageContent .inward-filter-panel"),fields=null,count=null;
+ if(panel){fields=panel;count=panel.querySelector("#inwardCount,#movementCount");}
+ else if(currentPage==="damageMaterials"||currentPage==="returnMaterials"){
+  panel=$("#pageContent .panel");fields=panel?.querySelector(".form-grid");count=panel?.querySelector("#damageCount,#returnCount");
+ }
+ if(!panel||!fields)return;
  const row=document.createElement("div");row.className="filter-tools";
  const button=document.createElement("button");button.type="button";button.className="secondary small";button.textContent="⌕ Filters";
- const count=panel.querySelector("#inwardCount,#movementCount");if(count)row.appendChild(count);
- button.addEventListener("click",()=>{panel.hidden=!panel.hidden;button.textContent=panel.hidden?"⌕ Filters":"✕ Hide Filters";});
- row.prepend(button);panel.before(row);panel.hidden=true;
+ if(count)row.appendChild(count);
+ button.addEventListener("click",()=>{fields.hidden=!fields.hidden;button.textContent=fields.hidden?"⌕ Filters":"✕ Hide Filters";});
+ row.prepend(button);fields.before(row);fields.hidden=true;
 }
 function render(){
  const samePage = lastRenderedPage === currentPage;
