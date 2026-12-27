@@ -723,6 +723,7 @@ function render(){
  const preservedTableScroll = samePage ? [...$("#pageContent").querySelectorAll(".table-wrap")].map((el,index)=>({index,left:el.scrollLeft,top:el.scrollTop})) : [];
  const preservedSelections = samePage ? new Set([...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>el.dataset.selectRecord+":"+el.dataset.id)) : new Set();
  document.querySelector(".app-shell")?.classList.toggle("return-material-page",currentPage==="returnMaterials");
+  document.querySelector(".app-shell")?.classList.toggle("damage-material-page",currentPage==="damageMaterials");
  $("#pageTitle").textContent=pageNames[currentPage];
  const content=currentPage==="dashboard"?dashboard():currentPage==="reports"?reports():currentPage==="activity"?activity():({
  inward:()=>section("inward","Daily Inward & QC Inspection","Enter invoice, vendor, each material, received quantity and its QC inspection together. Sample, final and re-inspection history stays linked to the same material record."),
