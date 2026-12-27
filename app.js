@@ -760,13 +760,13 @@ function openForm(kind, record=null){
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
  if(kind==="warehouseDamage"||kind==="vendorDamage"){if(!record)$('[name="Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
- ensureMasterDatalists();
- const materialInput=$('[name="Material Name"]');if(materialInput instanceof HTMLInputElement)materialInput.setAttribute("list","itemNameOptions");
- ["From Location","To Location"].forEach(name=>{const input=$('[name="'+name+'"]');if(input instanceof HTMLInputElement)input.setAttribute("list","warehouseNameOptions");});
  else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="warehouseDamage"||kind==="vendorDamage"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
  if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
+ ensureMasterDatalists();
+ const materialInput=$('[name="Material Name"]');if(materialInput instanceof HTMLInputElement)materialInput.setAttribute("list","itemNameOptions");
+ ["From Location","To Location"].forEach(name=>{const input=$('[name="'+name+'"]');if(input instanceof HTMLInputElement)input.setAttribute("list","warehouseNameOptions");});
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
 }
