@@ -124,10 +124,10 @@ async function loadCompanyNameOptions(){
   const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
   if(!response.ok)throw new Error("Master list read failed: "+response.status);
   const result=await response.json();
-  if(!result.success||!Array.isArray(result.names)||!Array.isArray(result.itemNames)||!Array.isArray(result.warehouseNames))throw new Error(result.error||"Invalid master list response.");
+  if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Invalid master list response.");
   const unique=values=>[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
-  companyNameOptions=unique(result.names);itemNameOptions=unique(result.itemNames);warehouseNameOptions=unique(result.warehouseNames);
-  ensureMasterDatalists();
+  companyNameOptions=unique(result.names);itemNameOptions=unique(Array.isArray(result.itemNames)?result.itemNames:[]);warehouseNameOptions=unique(Array.isArray(result.warehouseNames)?result.warehouseNames:[]);
+  ensureMasterDatalists();if(currentPage==="movement"||currentPage==="damageMaterials")render();
  }catch(error){console.warn("Company Name master suggestions unavailable:",error);}
 }
 
@@ -442,8 +442,8 @@ function movementSectionHTML(title,desc,rows){
  '<div class="panel inward-filter-panel"><div class="form-grid">'+
  '<div class="field"><label>From Date</label><input type="date" id="movementDateFrom"></div>'+
  '<div class="field"><label>To Date</label><input type="date" id="movementDateTo"></div>'+
- '<div class="field"><label>From Location</label><select id="movementFromFilter"><option value="">All locations</option>'+movementFilterOptions("From Location")+'</select></div>'+
- '<div class="field"><label>To Location</label><select id="movementToFilter"><option value="">All locations</option>'+movementFilterOptions("To Location")+'</select></div>'+
+ '<div class="field"><label>From Warehouse</label><select id="movementFromFilter"><option value="">All locations</option>'+movementFilterOptions("From Location")+'</select></div>'+
+ '<div class="field"><label>To Warehouse</label><select id="movementToFilter"><option value="">All locations</option>'+movementFilterOptions("To Location")+'</select></div>'+
  '<div class="field"><label>Shipment Type</label><select id="movementShipmentFilter"><option value="">All types</option><option>MTR</option><option>Midmile</option><option>WH to WH</option><option>Other</option></select></div>'+
  '<div class="field"><label>Dispatch Status</label><select id="movementStatusFilter"><option value="">All statuses</option><option>Pending</option><option>Loading</option><option>Partially Loaded</option><option>Loaded</option><option>Dispatched</option><option>In Transit</option><option>Partially Received</option><option>Received</option><option>Difference Reported</option></select></div>'+
  '<div class="field full"><label>Search movement records</label><input class="search" id="filterTable" placeholder="Search invoice / MTR, material, vehicle…"></div>'+
