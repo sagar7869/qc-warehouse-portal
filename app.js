@@ -101,9 +101,9 @@ state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOpt
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const pendingRecords = new Map();
 let sheetSyncInFlight = null;
-const SHEET_TWO_WAY_BUCKETS = ["movements","returnMaterials","structureReturns","otherMaterialReturns","warehouseDamage","vendorDamage","elTests","kitting"];
-const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",elTests:"EL Test Record ID",kitting:"Kitting Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
-const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity","deletedRecords"];
+const SHEET_TWO_WAY_BUCKETS = ["inward","movements","returnMaterials","structureReturns","otherMaterialReturns","warehouseDamage","vendorDamage","elTests","kitting"];
+const RETURN_SHEET_ID_HEADERS = {inward:"Record ID",movements:"Movement Record ID",elTests:"EL Test Record ID",kitting:"Kitting Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
+const cloudBuckets = ["inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity","deletedRecords"];
 const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Bracing","Pipe","Inverter","ACDB","DCDB","Earthing Rod"];
 function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];ensureMasterDatalists();}
@@ -201,21 +201,22 @@ function sheetRecord(record,bucket="inward"){
   "Record ID":record.id
  };
 }
-function syncSheetRecord(record,bucket="inward",action="upsert",verify=false){
+function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
  if(!record?.id)return Promise.resolve(false);
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
  return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
   .then(async()=>{
-   if(action==="delete"||!verify)return true;
-   for(let attempt=0;attempt<5;attempt++){
-    if(attempt)await new Promise(resolve=>setTimeout(resolve,450));
+   if(!verify)return true;
+   const expected=action!=="delete";
+   for(let attempt=0;attempt<7;attempt++){
+    if(attempt)await new Promise(resolve=>setTimeout(resolve,500));
     const response=await fetch(SHEET_SYNC_URL+"?action=verify&bucket="+encodeURIComponent(bucket)+"&id="+encodeURIComponent(record.id)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
     if(!response.ok)continue;
     const result=await response.json();
-    if(result.success&&result.verified)return true;
+    if(result.success&&result.verified===expected)return true;
    }
-   throw new Error("Record sheet par verify nahi hua.");
-  }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,error);throw error;});
+   throw new Error(action==="delete"?"Delete sheet par verify nahi hua.":"Record sheet par verify nahi hua.");
+  }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,action,error);throw error;});
 }
 async function reconcileSheetRowsWithPortal(bucket,result){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
