@@ -119,6 +119,16 @@ function ensureMasterDatalists(){
   setDatalistOptions(id,values);
  });
 }
+function refreshMasterFilterOptions(){
+ const update=(select,values,firstLabel)=>{
+  if(!select)return;const current=select.value;
+  select.innerHTML='<option value="">'+firstLabel+'</option>'+[...new Set(values.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b))).map(value=>'<option value="'+escapeHTML(value)+'">'+escapeHTML(value)+'</option>').join("");
+  if([...select.options].some(option=>option.value===current))select.value=current;
+ };
+ update($("#movementFromFilter"),[...(state.movements||[]).map(r=>r["From Location"]),...warehouseNameOptions],"All warehouses");
+ update($("#movementToFilter"),[...(state.movements||[]).map(r=>r["To Location"]),...warehouseNameOptions],"All warehouses");
+ update($("#damageMaterialFilter"),[...damageMaterialOptions(),...itemNameOptions,...(state[currentDamageTab]||[]).map(r=>r["Material Name"])],"All materials");
+}
 async function loadCompanyNameOptions(){
  try{
   const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
@@ -127,8 +137,9 @@ async function loadCompanyNameOptions(){
   if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Invalid master list response.");
   const unique=values=>[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
   companyNameOptions=unique(result.names);itemNameOptions=unique(Array.isArray(result.itemNames)?result.itemNames:[]);warehouseNameOptions=unique(Array.isArray(result.warehouseNames)?result.warehouseNames:[]);
-  ensureMasterDatalists();if(currentPage==="movement"||currentPage==="damageMaterials")render();
- }catch(error){console.warn("Company Name master suggestions unavailable:",error);}
+  ensureMasterDatalists();refreshMasterFilterOptions();
+  if(result.missingHeaders?.length)console.warn("Company Name master tab missing headings:",result.missingHeaders);
+ }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded","Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
 }
 
 function sheetRecord(record,bucket="inward"){
@@ -515,21 +526,47 @@ function updateReturnMaterialOptions(){const select=$("#returnMaterialName");if(
 function refreshReturnRegister(){const category=$("#returnMaterialCategory")?.value||"",moduleRows=category==="Structure"?[]:filteredReturnMaterials(),structureRows=filteredStructureReturns();const count=category==="Structure"?structureRows.length:category?moduleRows.length:moduleRows.length+structureRows.length;$("#returnCount").textContent=count+" records";const host=$("#returnRegisterTable");if(!host)return;if(category==="Structure"){host.innerHTML=tableFor("structureReturns",structureRows);}else if(category){host.innerHTML=tableFor("returnMaterials",moduleRows);}else{host.innerHTML=`<div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",moduleRows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",structureRows)}</div>`;}}
 function returnMaterialPage(){const rows=state.returnMaterials||[];return `<div class="welcome"><div><div class="eyebrow">RETURN REGISTER</div><h2>Return Material</h2><div class="muted">Track site, O&M and customer returns, replacement details, approvals and final material status.</div></div><div class="top-actions"><button class="secondary" data-return-sync>↻ Sync Sheet</button><button class="secondary" data-export-kind="returnMaterials">↓ Export register</button><button class="primary" data-add="returnMaterials">＋ Add return material</button></div></div><div class="panel"><div class="form-grid"><div class="field"><label>Month</label><input id="returnMonth" type="month"></div><div class="field"><label>Material Category</label><select id="returnMaterialCategory"><option value="">All categories</option><option>Module</option><option>Structure</option><option>Cable</option><option>Earthing</option><option>Electrical</option><option>Other</option></select></div><div class="field"><label>Material Name</label><select id="returnMaterialName"><option value="">All materials</option>${[...new Set(rows.map(r=>String(r["Material Name"]||"").trim()).filter(Boolean))].sort().map(n=>`<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("")}</select></div><div class="field"><label>Return Material Status</label><select id="returnStatus"><option value="">All statuses</option><option>Fresh</option><option>Scrap</option><option>O&amp;M Warehouse</option><option>Hold</option></select></div><div class="field full"><label>Search return records</label><input id="returnSearch" placeholder="Search Return Code, Site ID, serial number, material, DRET ID…"></div></div><div class="toolbar"><span class="tag" id="returnCount">${rows.length+(state.structureReturns||[]).length} records</span></div><div id="returnRegisterTable"><div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",rows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",state.structureReturns||[])}</div></div></div>`;}
 let lastRenderedPage = null;
+let filterPanelOpen=false,filterPanelPage="";
+function applyCurrentFilters(){
+ if(currentPage==="inward")refreshInwardRegister();
+ else if(currentPage==="movement")refreshMovementRegister();
+ else if(currentPage==="damageMaterials")refreshDamageRegister();
+ else if(currentPage==="returnMaterials")refreshReturnRegister();
+}
 function setupCompactFilterPanel(){
  let panel=$("#pageContent .inward-filter-panel"),fields=null,count=null;
- if(panel){fields=panel;count=panel.querySelector("#inwardCount,#movementCount");}
+ if(panel){fields=panel.querySelector(".form-grid");count=panel.querySelector("#inwardCount,#movementCount");}
  else if(currentPage==="damageMaterials"||currentPage==="returnMaterials"){
   panel=$("#pageContent .panel");fields=panel?.querySelector(".form-grid");count=panel?.querySelector("#damageCount,#returnCount");
  }
  if(!panel||!fields)return;
+ if(filterPanelPage!==currentPage){filterPanelPage=currentPage;filterPanelOpen=false;}
+ const anchor=document.createElement("div");anchor.className="filter-anchor";
  const row=document.createElement("div");row.className="filter-tools";
- const button=document.createElement("button");button.type="button";button.className="secondary small";button.textContent="⌕ Filters";
+ const button=document.createElement("button");button.type="button";button.className="secondary small filter-toggle";button.textContent=filterPanelOpen?"✕ Hide Filters":"⌕ Filters";
  if(count)row.appendChild(count);
- button.addEventListener("click",()=>{fields.hidden=!fields.hidden;button.textContent=fields.hidden?"⌕ Filters":"✕ Hide Filters";});
- row.prepend(button);fields.before(row);fields.hidden=true;
+ button.addEventListener("click",()=>{filterPanelOpen=!filterPanelOpen;panel.hidden=!filterPanelOpen;button.textContent=filterPanelOpen?"✕ Hide Filters":"⌕ Filters";});
+ row.prepend(button);
+ const toolbar=panel.querySelector(".toolbar")||panel;
+ let apply=panel.querySelector(".filter-apply");
+ if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Search / Apply Filters";apply.addEventListener("click",()=>{applyCurrentFilters();});toolbar.appendChild(apply);}
+ panel.classList.add("filter-popover");
+ panel.parentNode.insertBefore(anchor,panel);
+ anchor.append(row,panel);
+ panel.hidden=!filterPanelOpen;
+ panel.querySelectorAll('input[type="date"]').forEach(input=>{
+  const field=input.closest(".field");
+  field?.addEventListener("click",event=>{
+   if(event.target===input||event.target.tagName==="LABEL"){
+    if(typeof input.showPicker==="function"){try{input.showPicker();}catch(_){}}
+   }
+  });
+ });
 }
 function render(){
  const samePage = lastRenderedPage === currentPage;
+ const activeFilterDate=document.activeElement?.matches?.('.filter-anchor input[type="date"]');
+ if(samePage&&activeFilterDate)return;
  const preservedControls = samePage ? [...$("#pageContent").querySelectorAll("input,select,textarea")].map((el,index)=>({
   id:el.id||"",name:el.name||"",index,value:el.value,checked:el.checked,type:el.type
  })) : [];
@@ -723,6 +760,9 @@ function openForm(kind, record=null){
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
  if(kind==="warehouseDamage"||kind==="vendorDamage"){if(!record)$('[name="Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
+ ensureMasterDatalists();
+ const materialInput=$('[name="Material Name"]');if(materialInput instanceof HTMLInputElement)materialInput.setAttribute("list","itemNameOptions");
+ ["From Location","To Location"].forEach(name=>{const input=$('[name="'+name+'"]');if(input instanceof HTMLInputElement)input.setAttribute("list","warehouseNameOptions");});
  else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="warehouseDamage"||kind==="vendorDamage"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
@@ -1002,9 +1042,9 @@ document.addEventListener("click",e=>{
 });
 $("#pageContent").addEventListener("input",e=>{
  if(e.target.id==="batchExpirySearch"||e.target.id==="batchExpiryStatus"){const term=($("#batchExpirySearch")?.value||"").trim().toLowerCase(),status=$("#batchExpiryStatus")?.value||"",rows=batchExpiryRecords().filter(r=>(!status||r.expiryStatus===status)&&(!term||Object.values(r).some(v=>String(v??"").toLowerCase().includes(term))));const body=$("#pageContent table tbody");if(body)body.innerHTML=batchExpiryRowsHTML(rows);return;}
- if(e.target.id==="damageSearch"&&currentPage==="damageMaterials"){refreshDamageRegister();return;}if(e.target.id==="filterTable"){if(currentPage==="inward")refreshInwardRegister();else if(currentPage==="movement")refreshMovementRegister();else if(currentPage==="damageMaterials")refreshDamageRegister();else{const term=e.target.value.trim().toLowerCase();$("#registerTable")?.querySelectorAll("tbody tr").forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(term);});}}if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
+ if(e.target.id==="damageSearch"||e.target.id==="filterTable")return;if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
 $("#pageContent").addEventListener("change",e=>{if(e.target.id==="importBatchExpiry")importBatchExpiryExcel(e.target.files?.[0]);});
-$("#pageContent").addEventListener("change",e=>{if(["inwardDateFrom","inwardDateTo","inwardSourceFilter","inwardStageFilter"].includes(e.target.id))refreshInwardRegister();if(["movementDateFrom","movementDateTo","movementFromFilter","movementToFilter","movementShipmentFilter","movementStatusFilter"].includes(e.target.id))refreshMovementRegister();if(["damageDateFrom","damageDateTo","damageMaterialFilter","damageTypeFilter","damageStatusFilter","damageExtraFilter"].includes(e.target.id))refreshDamageRegister();if(e.target.id==="returnMaterialCategory")updateReturnMaterialOptions();if(["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
+$("#pageContent").addEventListener("change",e=>{if(e.target.id==="returnMaterialCategory")updateReturnMaterialOptions();});
 $("#entryForm").addEventListener("change",e=>{
  if(currentKind!=="returnMaterials"&&currentKind!=="warehouseDamage"&&currentKind!=="vendorDamage")return;
  if(e.target.name.startsWith("Structure Item ")){const card=e.target.closest(".structure-group-card"),box=card?.querySelector(".structure-other-field"),input=box?.querySelector("input");if(box){box.hidden=e.target.value!=="Other";if(input){input.required=e.target.value==="Other";if(e.target.value!=="Other")input.value="";}}}
@@ -1071,6 +1111,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigato
 ensureMasterDatalists();
 $("#entryDialog").addEventListener("focusin",event=>{
  const field=event.target;if(!(field instanceof HTMLInputElement))return;
+ ensureMasterDatalists();
  if(isCompanyNameField(field.name))field.setAttribute("list","companyNameOptions");
  else if(field.name==="Material Name"||field.name.endsWith("_Material Name"))field.setAttribute("list","itemNameOptions");
  else if(field.name==="From Location"||field.name==="To Location")field.setAttribute("list","warehouseNameOptions");
