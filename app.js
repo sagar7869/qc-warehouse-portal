@@ -384,8 +384,8 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  try{await reconcileReturnMaterialsWithSheet();}
-  catch(error){console.warn("Initial Google Sheet sync will retry automatically:",error);}
+  // Keep the first screen responsive; reconcile Google Sheets in the background.
+  reconcileReturnMaterialsWithSheet().catch(error=>console.warn("Initial Google Sheet sync will retry automatically:",error));
   startSheetAutoSync();
   console.info("QC Portal Firestore + all connected Google Sheet tabs sync ready for", user.uid);
 }
@@ -406,14 +406,8 @@ const schemas = {
  returnMaterials:[["Return Code","text"],["Return Date","date",true],["Return From","select",["Site","O&M Department","Customer","Other"]],["Site ID","text"],["Material Category","select",["Module","Structure","Cable","Earthing","Electrical","Other"]],["Material Name","text",true],["Company / Make","text"],["Wattage","number"],["Original Serial Number","textarea"],["Return Quantity","number",true],["Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Return Reason","textarea",true],["Condition on Arrival","textarea"],["DRET ID","text"],["Replacement Done","select",["Yes","No","Pending"]],["Material Replacement Company","text"],["Replacement Wattage","number"],["Replacement Quantity","number"],["Replacement Serial Number","textarea"],["Replacement Unit","select",["Pcs","Nos","Kg","Meter","Bundle","Set","Box","Other"]],["Replacement Date","date"],["Replacement Approved By","text"],["Return Material Status","select",["Fresh","Scrap","O&M Warehouse","Hold"]],["Hold Reason","textarea"],["Status Updated Date","date"],["Remarks","textarea"],["Photo / Document Link","url"],["Last Updated","text"]]
 };
 function save(){
+ // Persist locally; sync only the records changed by the current operation.
  localStorage.setItem(storeKey,JSON.stringify(state));
- if(cloudUser && cloudReady){
-  const writes=[];
-  for(const bucket of cloudBuckets){
-   for(const record of (state[bucket]||[])) writes.push(setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
-  }
-  Promise.all(writes).catch(error=>{console.error("Firestore save failed:",error);alert("Record browser mein save hua, lekin Firebase sync fail hua. Internet aur Firestore Rules check karein.");});
- }
 }
 function showToast(title,message,tone="success"){
  let host=document.getElementById("toastHost");
@@ -583,13 +577,17 @@ function exportBatchExpiryExcel(template=false){
 }
 async function importBatchExpiryExcel(file){
  if(!file||!window.XLSX)return;
- try{const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),ws=wb.Sheets["Batch Expiry Register"]||wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});let updated=0,skipped=0;const now=new Date().toISOString();
+ try{const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),ws=wb.Sheets["Batch Expiry Register"]||wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});let updated=0,skipped=0;const changedRecords=[],now=new Date().toISOString();
  for(const row of rows){const source=String(row["Source Type"]||"").trim().toUpperCase(),id=String(row["Source Record ID"]||"").trim();if(!id||(source!=="INWARD"&&source!=="BATCH")){skipped++;continue;}const list=source==="INWARD"?state.inward:state.batches,record=list.find(x=>x.id===id);if(!record){skipped++;continue;}
  const put=(k,v)=>{if(v!==""&&v!==null&&v!==undefined)record[k]=v;};put("Material Name",row["Material Name"]);put(source==="INWARD"?"Company":"Vendor Name",row["Vendor Name"]);put("Batch Number",row["Batch Number"]);put("Manufacturing Date",normalizeDateValue(row["Manufacturing Date"]));put("Expiry Date",normalizeDateValue(row["Expiry Date"]));
- if(source==="INWARD"){if(row["Received Quantity"]!=="")record["Total Quantity"]=Number(row["Received Quantity"])||0;put("Unit",row.Unit);put("To Location",row["Warehouse Location"]);put("Photo / Document Link",row["Photo / Label Drive Link"]);put("Remarks",row.Remark);record.updatedAt=now;syncSheetRecord(record,"inward");}
+ if(source==="INWARD"){if(row["Received Quantity"]!=="")record["Total Quantity"]=Number(row["Received Quantity"])||0;put("Unit",row.Unit);put("To Location",row["Warehouse Location"]);put("Photo / Document Link",row["Photo / Label Drive Link"]);put("Remarks",row.Remark);record.updatedAt=now;}
  else{if(row["Received Quantity"]!=="")record["Received Quantity"]=Number(row["Received Quantity"])||0;if(row["Available Quantity"]!=="")record["Available Quantity"]=Number(row["Available Quantity"])||0;put("Unit",row.Unit);put("Warehouse Location",row["Warehouse Location"]);put("Photo / Label Drive Link",row["Photo / Label Drive Link"]);put("Remark",row.Remark);record.updatedAt=now;record["Last Updated"]=now;}
- updated++;log("UPDATED",source==="INWARD"?"inward":"batches",id,"Batch & Expiry Excel import");}
- if(!updated){alert("Koi matching record update nahi hua. Source Type aur Source Record ID check karein.");return;}save();render();alert(updated+" record(s) updated. "+skipped+" row(s) skipped.");
+ updated++;changedRecords.push({bucket:source==="INWARD"?"inward":"batches",record});log("UPDATED",source==="INWARD"?"inward":"batches",id,"Batch & Expiry Excel import");}
+ if(!updated){alert("Koi matching record update nahi hua. Source Type aur Source Record ID check karein.");return;}
+ save();
+ if(cloudUser&&cloudReady)Promise.all(changedRecords.map(({bucket,record})=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}))).catch(error=>{console.error("Batch import Firebase sync failed:",error);showToast("Cloud Sync Failed","Updated data local app mein saved hai; Firebase sync retry karein.","warning");});
+ changedRecords.filter(item=>item.bucket==="inward").forEach(({record})=>syncSheetRecord(record,"inward","upsert",false).catch(error=>console.warn("Batch import Sheet sync failed:",error)));
+ render();alert(updated+" record(s) updated. "+skipped+" row(s) skipped.");
  }catch(error){console.error("Batch Excel import failed:",error);alert("Excel import nahi ho paya: "+(error?.message||String(error)));}
 }
 function tableFor(kind,rows){
