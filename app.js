@@ -42,6 +42,8 @@ onAuthStateChanged(auth, async user => {
     }
   } else {
     if (cloudUnsubscribe) cloudUnsubscribe();
+    if (sheetAutoSyncTimer) clearInterval(sheetAutoSyncTimer);
+    sheetAutoSyncTimer=null; sheetAutoSyncBusy=false;
     cloudUnsubscribe = null; cloudUser = null; cloudReady = false;
     authScreen.hidden = false;
     document.querySelector(".app-shell")?.classList.remove("authenticated");
@@ -215,19 +217,17 @@ function syncSheetRecord(record,bucket="inward",action="upsert",verify=false){
    throw new Error("Record sheet par verify nahi hua.");
   }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,error);throw error;});
 }
-async function reconcileSheetBucketWithPortal(bucket){
- if(!SHEET_TWO_WAY_BUCKETS.includes(bucket)) throw new Error("Sheet sync bucket is not enabled: "+bucket);
- const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket),{method:"GET",cache:"no-store"});
- if(!response.ok)throw new Error("Google Sheet read failed: "+response.status);
- const result=await response.json();
- if(!result.success)throw new Error(result.error||"Google Sheet read failed.");
+async function reconcileSheetRowsWithPortal(bucket,result){
+ if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
+ if(!result?.success)throw new Error(result?.error||"Google Sheet read failed.");
  const sheetRows=Array.isArray(result.records)?result.records:[];
+ const initialized=result.initialized===true;
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
- const deletedIds=new Set((state.deletedRecords||[]).filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));
+ const deletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket);
+ const deletedIds=new Set(deletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
  const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
- // Match older Module Return rows that predate the hidden unique ID column.
  const normalizedSheetRows=bucket==="movements"?sheetRows.map(row=>({...row,"Movement Date":row["Date"]||"","Quantity":row["Quantity"]??"","Dispatch Quantity":row["Quantity"]??"","Dispatch Status":row["Dispatch Status"]||"","Movement Type":row["Shipment Type"]||"","Movement Record ID":row["Movement Record ID"]||row.id})):bucket==="warehouseDamage"||bucket==="vendorDamage"?sheetRows.map(row=>({...row,"Damage Record ID":row["Damage Record ID"]||row.id,"Damage ID":row["Damage ID"]||row.id})):bucket==="returnMaterials"?sheetRows.map(row=>{
   if(cloudById.has(getId(row)))return row;
   const code=String(row["Return Code"]||"").trim();
@@ -235,8 +235,11 @@ async function reconcileSheetBucketWithPortal(bucket){
   if(!code||!serial)return row;
   const legacy=cloudRows.find(cloud=>String(cloud["Return Code"]||"").trim()===code&&String(cloud["Original Serial Number"]||"").trim().toLowerCase()===serial);
   return legacy?{...row,id:legacy.id,[idHeader]:legacy[idHeader]||legacy.id}:row;
- }):bucket==="structureReturns"?sheetRows.map(row=>({...row,"Material Category":"Structure",Quantity:row.Quantity??row["Return Quantity"]??"", "Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
- for(const row of normalizedSheetRows){const rowId=getId(row);if(rowId&&deletedIds.has(rowId))syncSheetRecord({id:rowId},bucket,"delete").catch(error=>console.warn("Deleted Sheet row cleanup retry failed:",bucket,rowId,error));}
+ }):bucket==="structureReturns"?sheetRows.map(row=>({...row,"Material Category":"Structure",Quantity:row.Quantity??row["Return Quantity"]??"","Return Quantity":row["Return Quantity"]??row.Quantity??""})):sheetRows;
+ for(const row of normalizedSheetRows){
+  const rowId=getId(row);
+  if(rowId&&deletedIds.has(rowId))syncSheetRecord({id:rowId},bucket,"delete").catch(error=>console.warn("Deleted Sheet row cleanup retry failed:",bucket,rowId,error));
+ }
  const sheetById=new Map(normalizedSheetRows.map(r=>[getId(r),r]).filter(([id])=>id&&!deletedIds.has(id)));
  const merged=[];
  for(const [id,sheetRow] of sheetById){
@@ -244,40 +247,79 @@ async function reconcileSheetBucketWithPortal(bucket){
   const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
   const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
   if(cloud&&cloudTime>sheetTime+2000){
-   await syncSheetRecord(cloud,bucket,"upsert");
+   await syncSheetRecord(cloud,bucket,"upsert",true);
    merged.push(cloud);
   }else{
-   const record={...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||Date.now()).toISOString()};
-   if(cloudUser&&cloudReady) await setDoc(doc(userRecordsRef(),id),{bucket,record});
+   const record={...(cloud||{}),...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||cloudTime||Date.now()).toISOString()};
+   if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),id),{bucket,record});
    merged.push(record);
   }
  }
- // Successful sheet read + missing ID = row deleted in the Google Sheet.
+ const cloudOnly=[];
  for(const [id,cloud] of cloudById){
-  if(!sheetById.has(id)){
-   if(["movements","warehouseDamage","vendorDamage","elTests","kitting"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
-   else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
+  if(sheetById.has(id))continue;
+  if(!initialized){
+   await syncSheetRecord(cloud,bucket,"upsert",true);
+   merged.push(cloud);
+   cloudOnly.push(id);
+  }else{
+   const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
+   state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>String(item.originalId||"")!==id)].slice(0,20);
+   if(cloudUser&&cloudReady){
+    await Promise.all([deleteDoc(doc(userRecordsRef(),id)),setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry})]);
+   }
   }
+ }
+ if(!initialized){
+  await fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"initialize",bucket})});
  }
  const changed=JSON.stringify(state[bucket]||[])!==JSON.stringify(merged);
  state[bucket]=merged;
  localStorage.setItem(storeKey,JSON.stringify(state));
  if(changed&&document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
- console.info("Two-way Google Sheet sync completed:",bucket,merged.length);
+ console.info("Two-way Google Sheet sync completed:",bucket,merged.length,"initial migration uploads:",cloudOnly.length);
  return merged.length;
+}
+async function reconcileSheetBucketWithPortal(bucket){
+ if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
+ const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+ if(!response.ok)throw new Error("Google Sheet read failed: "+response.status);
+ return reconcileSheetRowsWithPortal(bucket,await response.json());
 }
 async function reconcileReturnMaterialsWithSheet(){
  if(sheetSyncInFlight)return sheetSyncInFlight;
  sheetSyncInFlight=(async()=>{
+  const response=await fetch(SHEET_SYNC_URL+"?action=listAll&t="+Date.now(),{method:"GET",cache:"no-store"});
+  if(!response.ok)throw new Error("Google Sheets refresh failed: "+response.status);
+  const result=await response.json();
+  if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
   const pairs=await Promise.all(SHEET_TWO_WAY_BUCKETS.map(async bucket=>{
-   try{return [bucket,await reconcileSheetBucketWithPortal(bucket)];}
-   catch(error){console.warn("Google Sheet two-way sync unavailable:",bucket,error);return [bucket,null];}
+   const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
+   return [bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)];
   }));
   return Object.fromEntries(pairs);
  })();
  try{return await sheetSyncInFlight;}
  finally{sheetSyncInFlight=null;}
 }
+let sheetAutoSyncTimer=null;
+let sheetAutoSyncBusy=false;
+function startSheetAutoSync(){
+ if(sheetAutoSyncTimer)clearInterval(sheetAutoSyncTimer);
+ sheetAutoSyncTimer=setInterval(async()=>{
+  if(!cloudUser||!cloudReady||document.hidden||sheetAutoSyncBusy)return;
+  sheetAutoSyncBusy=true;
+  try{await reconcileReturnMaterialsWithSheet();}
+  catch(error){console.warn("Automatic Google Sheet sync failed:",error);}
+  finally{sheetAutoSyncBusy=false;}
+ },10000);
+}
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&cloudUser&&cloudReady&&!sheetAutoSyncBusy){
+  sheetAutoSyncBusy=true;
+  reconcileReturnMaterialsWithSheet().catch(error=>console.warn("Resume Google Sheet sync failed:",error)).finally(()=>{sheetAutoSyncBusy=false;});
+ }
+});
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
   cloudUser = user; cloudReady = false;
@@ -327,9 +369,9 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  for (const record of state.inward||[]) syncSheetRecord(record,"inward");
-  for(const bucket of SHEET_TWO_WAY_BUCKETS) await reconcileSheetBucketWithPortal(bucket).catch(error=>console.warn("Sheet sync unavailable:",bucket,error));
-  console.info("QC Portal Firestore sync ready for", user.uid);
+  await reconcileReturnMaterialsWithSheet();
+  startSheetAutoSync();
+  console.info("QC Portal Firestore + all connected Google Sheet tabs sync ready for", user.uid);
 }
 let currentPage = "dashboard";
 let currentKind = "";
