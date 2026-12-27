@@ -113,9 +113,8 @@ function setDatalistOptions(id,values){
  list.innerHTML=[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()].map(name=>'<option value="'+escapeHTML(name)+'"></option>').join("");
 }
 function ensureMasterDatalists(){
- const form=$("#entryForm");if(!form)return;
  [["companyNameOptions",companyNameOptions],["itemNameOptions",[...damageMaterialOptions(),...itemNameOptions]],["warehouseNameOptions",warehouseNameOptions]].forEach(([id,values])=>{
-  let list=document.getElementById(id);if(!list){list=document.createElement("datalist");list.id=id;form.appendChild(list);}
+  let list=document.getElementById(id);if(!list){list=document.createElement("datalist");list.id=id;document.body.appendChild(list);}
   setDatalistOptions(id,values);
  });
 }
@@ -507,16 +506,19 @@ function tableFor(kind,rows){
  return `${canEdit?'<div class="bulk-toolbar"><button class="secondary small" data-delete-selected>Delete Selected</button><span class="tag" data-selection-count>0 selected</span></div>':""}<div class="table-wrap"><table><thead><tr>${selectionHeader}${cols.map(c=>`<th>${escapeHTML(c)}</th>`).join("")}${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${orderedRows.map((r,rowIndex)=>`<tr data-record-index="${rowIndex}">${canEdit?`<td><input type="checkbox" class="row-select" data-select-record="${kind}" data-id="${escapeHTML(r.id)}" aria-label="Select record"></td>`:""}${cols.map(c=>`<td>${c==="Expiry Date"?expiryCell(r[c]):c==="at"?escapeHTML(formatDateDisplay(r[c],true)):DATE_FIELDS.has(c)?escapeHTML(formatDateDisplay(r[c])):c==="Last Updated"?escapeHTML(formatDateDisplay(r[c],true)):c==="Invoice Group ID"?escapeHTML(r.invoiceGroupId||"Legacy"):c==="QC History"?((r.inspectionHistory||[]).length?escapeHTML((r.inspectionHistory||[]).map(h=>`${formatDateDisplay(h["Inspection Date"])||"date n/a"} – ${h["Inspection Stage"]||"QC"}: ${h["Cumulative Totals"]?.checked??h["Checked Quantity"]??0} checked, ${h["Cumulative Totals"]?.defect??h["Defective Quantity"]??0} rejected`).join(" | ")):"—"):c==="Reject Qty"?escapeHTML(r["Defective Quantity"]??"—"):kind==="returnMaterials"&&["Original Serial Number","Return Reason","Condition on Arrival","Replacement Serial Number"].includes(c)?escapeHTML(r[c]??"—").replace(/\r?\n/g,"<br>"):escapeHTML(r[c]??"—")}</td>`).join("")}${canEdit?`<td><button class="secondary small" data-edit="${kind}" data-id="${escapeHTML(r.id)}">Edit</button> <button class="secondary small" data-delete="${kind}" data-id="${escapeHTML(r.id)}">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 function expiryCell(date){if(!date)return "—";const days=daysUntilExpiry(date);return `<span class="tag ${days<0?"red":days<=7?"amber":days<=30?"amber":"green"}">${escapeHTML(formatDateDisplay(date))} · ${expiryLabel(days)}</span>`;}
-function section(kind,title,desc){const rows=state[kind]||[];if(kind==="movements")return movementSectionHTML(title,desc,filteredMovementRows());if(kind==="inward")return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="inward">↓ Export filtered data</button><button class="primary" data-add="inward">＋ Add record</button></div></div><div class="panel inward-filter-panel"><div class="form-grid"><div class="field"><label>From Date</label><input type="date" id="inwardDateFrom"></div><div class="field"><label>To Date</label><input type="date" id="inwardDateTo"></div><div class="field"><label>Source Type</label><select id="inwardSourceFilter"><option value="">All sources</option><option>Vendor</option><option>Warehouse</option><option>Other</option></select></div><div class="field"><label>Inspection Stage</label><select id="inwardStageFilter"><option value="">All stages</option><option>Sample</option><option>Final</option><option>Re-inspection</option><option>Additional</option></select></div><div class="field full"><label>Search inward records</label><input class="search" id="filterTable" placeholder="Search invoice, company, material, vehicle, batch…"></div></div><div class="toolbar"><span class="tag" id="inwardCount">${rows.length} records</span></div></div><div id="registerTable">${tableFor("inward",rows)}</div>`;return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
+function section(kind,title,desc){const rows=state[kind]||[];if(kind==="movements")return movementSectionHTML(title,desc,filteredMovementRows());if(kind==="inward")return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="inward">↓ Export filtered data</button><button class="primary" data-add="inward">＋ Add record</button></div></div><div class="panel inward-filter-panel"><div class="form-grid"><div class="field"><label>From Date</label><input type="date" id="inwardDateFrom"></div><div class="field"><label>To Date</label><input type="date" id="inwardDateTo"></div><div class="field"><label>Source Type</label><select id="inwardSourceFilter"><option value="">All sources</option><option>Vendor</option><option>Warehouse</option><option>Other</option></select></div><div class="field"><label>Inspection Stage</label><select id="inwardStageFilter"><option value="">All stages</option><option>Sample</option><option>Final</option><option>Re-inspection</option><option>Additional</option></select></div><div class="field"><label>Material Name</label><input id="inwardMaterialSearch" list="itemNameOptions" autocomplete="off" placeholder="Type material name…"></div><div class="field"><label>Company Name</label><input id="inwardCompanySearch" list="companyNameOptions" autocomplete="off" placeholder="Type company name…"></div><div class="field full"><label>Other Search</label><input class="search" id="filterTable" placeholder="Search invoice, vehicle, batch, remarks…"></div></div><div class="toolbar"><span class="tag" id="inwardCount">${rows.length} records</span></div></div><div id="registerTable">${tableFor("inward",rows)}</div>`;return `<div class="welcome"><div><div class="eyebrow">REGISTER</div><h2>${title}</h2><div class="muted">${desc}</div></div><div class="top-actions"><button class="secondary" data-export-kind="${kind}">↓ Export register</button><button class="primary" data-add="${kind}">＋ Add record</button></div></div><div class="toolbar"><input class="search" id="filterTable" placeholder="Search this register…"><span class="tag">${rows.length} records</span></div><div id="registerTable">${tableFor(kind,rows)}</div>`;}
 function reports(){const t=totals();const month=todayISO().slice(0,7);return `<div class="welcome"><div><div class="eyebrow">PERFORMANCE</div><h2>Reports & appraisal</h2><div class="muted">Month-wise Excel workbook with separate register tabs.</div></div><button class="secondary" id="exportCsv">↓ Backup all registers (CSV)</button></div><div class="stats">${stat("Inward quantity",t.inward,"Across all dates")}${stat("Inspected quantity",t.checked,"Across all inspections")}${stat("Defective quantity",t.defect,"Across all inspections","red")}${stat("Hold quantity",t.hold,"Across all inspections","amber")}</div><div class="panel"><h3>Monthly Excel report</h3><p class="muted">Select a month. The workbook will contain a summary and separate sheets for inward, QC, movement, issues, batches and activity.</p><div class="toolbar"><label for="reportMonth">Report month</label><input id="reportMonth" type="month" value="${month}"><button class="primary" id="exportMonthlyExcel">↓ Download monthly Excel</button></div><p class="muted" id="reportHint">Only records dated in the selected month will be included.</p></div><div class="panel"><h3>Six-month appraisal checklist</h3><div class="report-grid"><div class="report-tile">01 <b>Inspection volume</b><small>Total checked and accepted quantities</small></div><div class="report-tile">02 <b>Quality findings</b><small>Defects, damage, expiry and rejection reasons</small></div><div class="report-tile">03 <b>Hold resolution</b><small>Hold dates, clearance dates and self-approval trail</small></div><div class="report-tile">04 <b>Vendor performance</b><small>Vendor-wise inward and quality issues</small></div><div class="report-tile">05 <b>Warehouse movement</b><small>MTR, Midmile and WH transfer quantities</small></div><div class="report-tile">06 <b>Returns & replacement</b><small>Returned quantity and replacement follow-up</small></div></div><p class="muted">The monthly workbook is a month-filtered operational report. Six-month appraisal analysis will be added separately.</p></div>`;}
 function activity(){return section("activity","Activity history","Record creation and update timestamps. This first prototype logs newly created records.");}
 function filteredInwardRows(){
- const from=$("#inwardDateFrom")?.value||"",to=$("#inwardDateTo")?.value||"",source=$("#inwardSourceFilter")?.value||"",stage=$("#inwardStageFilter")?.value||"",term=($("#filterTable")?.value||"").trim().toLowerCase();
+ const from=$("#inwardDateFrom")?.value||"",to=$("#inwardDateTo")?.value||"",source=$("#inwardSourceFilter")?.value||"",stage=$("#inwardStageFilter")?.value||"",term=($("#filterTable")?.value||"").trim().toLowerCase(),material=($("#inwardMaterialSearch")?.value||"").trim().toLowerCase(),company=($("#inwardCompanySearch")?.value||"").trim().toLowerCase();
  if(from&&to&&from>to)return [];
  return (state.inward||[]).filter(r=>{
   const date=inwardDateKey(r["Inward Date"]);
   const dateMatch=(!from&&!to)||!!date&&(!from||date>=from)&&(!to||date<=to);
-  return dateMatch&&(!source||r["Source Type"]===source)&&(!stage||r["Inspection Stage"]===stage)&&(!term||Object.values(r).some(v=>String(v??"").toLowerCase().includes(term)));
+  const materialMatch=!material||String(r["Material Name"]||"").toLowerCase().includes(material);
+  const companyValue=String(r["Company"]||r["Company / Make"]||r["Vendor Name"]||"").toLowerCase();
+  const companyMatch=!company||companyValue.includes(company);
+  return dateMatch&&(!source||r["Source Type"]===source)&&(!stage||r["Inspection Stage"]===stage)&&materialMatch&&companyMatch&&(!term||Object.values(r).some(v=>String(v??"").toLowerCase().includes(term)));
  }).sort((a,b)=>Date.parse(b.createdAt||b.updatedAt||0)-Date.parse(a.createdAt||a.updatedAt||0));
 }
 function refreshInwardRegister(){const rows=filteredInwardRows();const count=$("#inwardCount");if(count)count.textContent=rows.length+" records";const host=$("#registerTable");if(host)host.innerHTML=tableFor("inward",rows);}
@@ -527,11 +529,33 @@ function refreshReturnRegister(){const category=$("#returnMaterialCategory")?.va
 function returnMaterialPage(){const rows=state.returnMaterials||[];return `<div class="welcome"><div><div class="eyebrow">RETURN REGISTER</div><h2>Return Material</h2><div class="muted">Track site, O&M and customer returns, replacement details, approvals and final material status.</div></div><div class="top-actions"><button class="secondary" data-return-sync>↻ Sync Sheet</button><button class="secondary" data-export-kind="returnMaterials">↓ Export register</button><button class="primary" data-add="returnMaterials">＋ Add return material</button></div></div><div class="panel"><div class="form-grid"><div class="field"><label>Month</label><input id="returnMonth" type="month"></div><div class="field"><label>Material Category</label><select id="returnMaterialCategory"><option value="">All categories</option><option>Module</option><option>Structure</option><option>Cable</option><option>Earthing</option><option>Electrical</option><option>Other</option></select></div><div class="field"><label>Material Name</label><select id="returnMaterialName"><option value="">All materials</option>${[...new Set(rows.map(r=>String(r["Material Name"]||"").trim()).filter(Boolean))].sort().map(n=>`<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("")}</select></div><div class="field"><label>Return Material Status</label><select id="returnStatus"><option value="">All statuses</option><option>Fresh</option><option>Scrap</option><option>O&amp;M Warehouse</option><option>Hold</option></select></div><div class="field full"><label>Search return records</label><input id="returnSearch" placeholder="Search Return Code, Site ID, serial number, material, DRET ID…"></div></div><div class="toolbar"><span class="tag" id="returnCount">${rows.length+(state.structureReturns||[]).length} records</span></div><div id="returnRegisterTable"><div class="return-register-section"><h3>Module / Other Material Returns</h3>${tableFor("returnMaterials",rows)}</div><div class="return-register-section" style="margin-top:16px"><h3>Structure Return Register</h3>${tableFor("structureReturns",state.structureReturns||[])}</div></div></div>`;}
 let lastRenderedPage = null;
 let filterPanelOpen=false,filterPanelPage="";
+function currentFilterIds(){
+ return currentPage==="inward"?["inwardDateFrom","inwardDateTo","inwardSourceFilter","inwardStageFilter","inwardMaterialSearch","inwardCompanySearch","filterTable"]:
+ currentPage==="movement"?["movementDateFrom","movementDateTo","movementFromFilter","movementToFilter","movementShipmentFilter","movementStatusFilter","filterTable"]:
+ currentPage==="damageMaterials"?["damageDateFrom","damageDateTo","damageMaterialFilter","damageTypeFilter","damageStatusFilter","damageExtraFilter","damageSearch"]:
+ currentPage==="returnMaterials"?["returnMonth","returnMaterialCategory","returnMaterialName","returnStatus","returnSearch"]:[];
+}
+function hasActiveFilters(){
+ return currentFilterIds().some(id=>{const el=$("#"+CSS.escape(id));return !!el&&String(el.value||"").trim()!=="";});
+}
+function updateFilterTools(){
+ const anchor=$("#pageContent .filter-anchor"),button=anchor?.querySelector(".filter-toggle"),clear=anchor?.querySelector(".filter-clear");
+ const active=hasActiveFilters();
+ if(button){button.classList.toggle("is-active",active);button.textContent=filterPanelOpen?"✕ Hide Filters":active?"⌕ Filters • Active":"⌕ Filters";}
+ if(clear)clear.hidden=!active;
+}
 function applyCurrentFilters(){
  if(currentPage==="inward")refreshInwardRegister();
  else if(currentPage==="movement")refreshMovementRegister();
  else if(currentPage==="damageMaterials")refreshDamageRegister();
  else if(currentPage==="returnMaterials")refreshReturnRegister();
+ filterPanelOpen=false;
+ const panel=$("#pageContent .filter-popover");if(panel)panel.hidden=true;
+ updateFilterTools();
+}
+function clearCurrentFilters(){
+ currentFilterIds().forEach(id=>{const el=$("#"+CSS.escape(id));if(el)el.value="";});
+ applyCurrentFilters();
 }
 function setupCompactFilterPanel(){
  let panel=$("#pageContent .inward-filter-panel"),fields=null,count=null;
@@ -555,16 +579,18 @@ function setupCompactFilterPanel(){
  const anchor=document.createElement("div");anchor.className="filter-anchor";
  const row=document.createElement("div");row.className="filter-tools";
  const button=document.createElement("button");button.type="button";button.className="secondary small filter-toggle";button.textContent=filterPanelOpen?"✕ Hide Filters":"⌕ Filters";
+ const clear=document.createElement("button");clear.type="button";clear.className="secondary small filter-clear";clear.textContent="Clear Filter";clear.hidden=!hasActiveFilters();clear.addEventListener("click",clearCurrentFilters);
  if(count)row.appendChild(count);
- button.addEventListener("click",()=>{filterPanelOpen=!filterPanelOpen;panel.hidden=!filterPanelOpen;button.textContent=filterPanelOpen?"✕ Hide Filters":"⌕ Filters";});
- row.prepend(button);
+ button.addEventListener("click",()=>{filterPanelOpen=!filterPanelOpen;panel.hidden=!filterPanelOpen;updateFilterTools();});
+ row.prepend(button);row.appendChild(clear);
  const toolbar=panel.querySelector(".toolbar")||panel;
  let apply=panel.querySelector(".filter-apply");
- if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Search / Apply Filters";apply.addEventListener("click",()=>applyCurrentFilters());toolbar.appendChild(apply);}
+ if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Apply Filters";apply.addEventListener("click",()=>applyCurrentFilters());toolbar.appendChild(apply);}
  panel.classList.add("filter-popover");
  panel.parentNode.insertBefore(anchor,panel);
  anchor.append(row,panel);
  panel.hidden=!filterPanelOpen;
+ updateFilterTools();
  panel.querySelectorAll('input[type="date"]').forEach(input=>{
   const field=input.closest(".field");
   field?.addEventListener("click",event=>{
@@ -604,6 +630,7 @@ function render(){
   else el.value=saved.value;
  });
  lastRenderedPage=currentPage;
+ if(samePage&&["inward","movement","damageMaterials","returnMaterials"].includes(currentPage))applyCurrentFilters();
  $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
 function inwardFieldHTML(label,type,extra,name,value=""){
@@ -1053,7 +1080,7 @@ document.addEventListener("click",e=>{
 });
 $("#pageContent").addEventListener("input",e=>{
  if(e.target.id==="batchExpirySearch"||e.target.id==="batchExpiryStatus"){const term=($("#batchExpirySearch")?.value||"").trim().toLowerCase(),status=$("#batchExpiryStatus")?.value||"",rows=batchExpiryRecords().filter(r=>(!status||r.expiryStatus===status)&&(!term||Object.values(r).some(v=>String(v??"").toLowerCase().includes(term))));const body=$("#pageContent table tbody");if(body)body.innerHTML=batchExpiryRowsHTML(rows);return;}
- if(e.target.id==="damageSearch"||e.target.id==="filterTable")return;if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
+ if(e.target.id==="damageSearch"||e.target.id==="filterTable"||["inwardMaterialSearch","inwardCompanySearch"].includes(e.target.id))return;if(["returnSearch","returnMonth","returnMaterialCategory","returnMaterialName","returnStatus"].includes(e.target.id))refreshReturnRegister();});
 $("#pageContent").addEventListener("change",e=>{if(e.target.id==="importBatchExpiry")importBatchExpiryExcel(e.target.files?.[0]);});
 $("#pageContent").addEventListener("change",e=>{if(e.target.id==="returnMaterialCategory")updateReturnMaterialOptions();});
 $("#entryForm").addEventListener("change",e=>{
