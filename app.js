@@ -544,11 +544,15 @@ function updateFilterTools(){
  if(button){button.classList.toggle("is-active",active);button.textContent=filterPanelOpen?"✕ Hide Filters":active?"⌕ Filters • Active":"⌕ Filters";}
  if(clear)clear.hidden=!active;
 }
-function applyCurrentFilters(){
+function refreshCurrentFilteredResults(){
  if(currentPage==="inward")refreshInwardRegister();
  else if(currentPage==="movement")refreshMovementRegister();
  else if(currentPage==="damageMaterials")refreshDamageRegister();
  else if(currentPage==="returnMaterials")refreshReturnRegister();
+ updateFilterTools();
+}
+function applyCurrentFilters(){
+ refreshCurrentFilteredResults();
  filterPanelOpen=false;
  const panel=$("#pageContent .filter-popover");if(panel)panel.hidden=true;
  updateFilterTools();
@@ -630,7 +634,7 @@ function render(){
   else el.value=saved.value;
  });
  lastRenderedPage=currentPage;
- if(samePage&&["inward","movement","damageMaterials","returnMaterials"].includes(currentPage))applyCurrentFilters();
+ if(samePage&&["inward","movement","damageMaterials","returnMaterials"].includes(currentPage))refreshCurrentFilteredResults();
  $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.page===currentPage));
 }
 function inwardFieldHTML(label,type,extra,name,value=""){
