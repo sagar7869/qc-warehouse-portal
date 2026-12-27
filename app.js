@@ -294,11 +294,12 @@ async function reconcileReturnMaterialsWithSheet(){
   if(!response.ok)throw new Error("Google Sheets refresh failed: "+response.status);
   const result=await response.json();
   if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
-  const pairs=await Promise.all(SHEET_TWO_WAY_BUCKETS.map(async bucket=>{
-   if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);return [bucket,null];}
+  const pairs=[];
+  for(const bucket of SHEET_TWO_WAY_BUCKETS){
+   if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);pairs.push([bucket,null]);continue;}
    const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
-   return [bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)];
-  }));
+   pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);
+  }
   return Object.fromEntries(pairs);
  })();
  try{return await sheetSyncInFlight;}
