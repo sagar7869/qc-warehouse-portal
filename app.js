@@ -134,11 +134,11 @@ async function loadCompanyNameOptions(){
   const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
   if(!response.ok)throw new Error("Master list read failed: "+response.status);
   const result=await response.json();
-  if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Invalid master list response.");
+  if(!result.success||!Array.isArray(result.names)||!Array.isArray(result.itemNames)||!Array.isArray(result.warehouseNames))throw new Error("Master Apps Script ka latest version deploy nahi hai. Updated script ko existing deployment par New version ke saath deploy karein.");
   const unique=values=>[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
-  companyNameOptions=unique(result.names);itemNameOptions=unique(Array.isArray(result.itemNames)?result.itemNames:[]);warehouseNameOptions=unique(Array.isArray(result.warehouseNames)?result.warehouseNames:[]);
+  companyNameOptions=unique(result.names);itemNameOptions=unique(result.itemNames);warehouseNameOptions=unique(result.warehouseNames);
   ensureMasterDatalists();refreshMasterFilterOptions();
-  if(result.missingHeaders?.length)console.warn("Company Name master tab missing headings:",result.missingHeaders);
+  if(result.missingHeaders?.length)showToast("Master Sheet Headings Missing",result.missingHeaders.join(", ")+" heading check karein.","warning");
  }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded","Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
 }
 
