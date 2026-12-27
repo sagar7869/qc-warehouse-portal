@@ -252,7 +252,7 @@ async function reconcileSheetRowsWithPortal(bucket,result){
    merged.push(cloud);
   }else{
    const record={...(cloud||{}),...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||cloudTime||Date.now()).toISOString()};
-   if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),id),{bucket,record});
+   if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime+2000))await setDoc(doc(userRecordsRef(),id),{bucket,record});
    merged.push(record);
   }
  }
@@ -295,6 +295,7 @@ async function reconcileReturnMaterialsWithSheet(){
   const result=await response.json();
   if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
   const pairs=await Promise.all(SHEET_TWO_WAY_BUCKETS.map(async bucket=>{
+   if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);return [bucket,null];}
    const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
    return [bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)];
   }));
