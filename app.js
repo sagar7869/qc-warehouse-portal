@@ -711,8 +711,8 @@ function openForm(kind, record=null){
  let req=extra===true||extra==="damageMaterials", opts=extra==="damageMaterials"?damageMaterialOptions():Array.isArray(extra)?extra:[];
  const hint=kind==="returnMaterials"?(returnLineHints[label]||""):"";
  let input=type==="textarea"?'<textarea name="'+label+'" '+(hint?'placeholder="Enter one module per line" ':"")+(req?"required":"")+'></textarea>':type==="select"?'<select name="'+label+'" '+(req?"required":"")+'><option value="">Select…</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>':'<input name="'+label+'" type="'+(type==="date"?"text":type)+'" '+(type==="date"?'inputmode="numeric" placeholder="DD-MM-YYYY"':"")+' '+(req?"required":"")+'>';
- if(kind==="movement"&&label==="From Location")input='<input name="From Location" type="text" list="movementFromLocationOptions" required placeholder="Select or type location"><datalist id="movementFromLocationOptions"><option value="WH-Nagpur"></option></datalist>';
- if((kind==="warehouseDamage"||kind==="vendorDamage")&&label==="Material Name")input='<select name="Material Name" required><option value="">Select material…</option>'+opts.map(o=>'<option value="'+escapeHTML(o)+'">'+escapeHTML(o)+'</option>').join("")+'<option value="__add_new__">＋ Add new material</option></select><input name="Custom Material Name" type="text" placeholder="Enter new material name" hidden>';
+ if(kind==="movement"&&(label==="From Location"||label==="To Location"))input='<input name="'+label+'" type="text" list="warehouseNameOptions" required placeholder="Select or type warehouse">';
+ if((kind==="warehouseDamage"||kind==="vendorDamage")&&label==="Material Name")input='<input name="Material Name" type="text" list="itemNameOptions" required placeholder="Select or type material name">';
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
@@ -796,7 +796,7 @@ async function saveForm(e){
  const data=Object.fromEntries(new FormData(form).entries());
  for(const [key,value] of Object.entries(data)){if(DATE_FIELDS.has(key))data[key]=normalizeDateValue(value);}
  if(currentKind==="movement")data.Date=data["Movement Date"];
- if(currentKind==="warehouseDamage"||currentKind==="vendorDamage"){if(data["Material Name"]==="__add_new__"){const custom=String(data["Custom Material Name"]||"").trim();if(!custom){alert("Please enter the new Material Name.");return;}data["Material Name"]=custom;saveDamageMaterialOption(custom);}delete data["Custom Material Name"];data["Damage ID"]=editingRecordId||uid(currentKind==="warehouseDamage"?"DMG-WH":"DMG-VEN");}
+ if(currentKind==="warehouseDamage"||currentKind==="vendorDamage"){saveDamageMaterialOption(data["Material Name"]);data["Damage ID"]=editingRecordId||uid(currentKind==="warehouseDamage"?"DMG-WH":"DMG-VEN");}
  const bucket=currentKind==="movement"?"movements":currentKind;
  const normalized=value=>String(value??"").trim().toLowerCase();
  let savedRecord=null;
