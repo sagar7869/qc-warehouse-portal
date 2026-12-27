@@ -609,7 +609,7 @@ function render(){
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
  const safe=escapeHTML(value??"");
- let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} value="${type==="date"?formatDateDisplay(safe):safe}" ${req?"required":""}>`;
+ let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"inputmode=\"numeric\" placeholder=\"DD-MM-YYYY\"":""} ${label==="Material Name"?"list=\"itemNameOptions\" autocomplete=\"off\"":""} value="${type==="date"?formatDateDisplay(safe):safe}" ${req?"required":""}>`;
  const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
