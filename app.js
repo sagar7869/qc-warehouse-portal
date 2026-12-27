@@ -126,6 +126,7 @@ function refreshMasterFilterOptions(){
  };
  update($("#movementFromFilter"),[...(state.movements||[]).map(r=>r["From Location"]),...warehouseNameOptions],"All warehouses");
  update($("#movementToFilter"),[...(state.movements||[]).map(r=>r["To Location"]),...warehouseNameOptions],"All warehouses");
+ update($("#elTestWarehouseFilter"),[...(state.elTests||[]).map(r=>r.Warehouse),...warehouseNameOptions],"All warehouses");
  update($("#damageMaterialFilter"),[...damageMaterialOptions(),...itemNameOptions,...(state[currentDamageTab]||[]).map(r=>r["Material Name"])],"All materials");
 }
 async function loadCompanyNameOptions(){
@@ -237,7 +238,7 @@ async function reconcileSheetBucketWithPortal(bucket){
  // Successful sheet read + missing ID = row deleted in the Google Sheet.
  for(const [id,cloud] of cloudById){
   if(!sheetById.has(id)){
-   if(["movements","warehouseDamage","vendorDamage"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
+   if(["movements","warehouseDamage","vendorDamage","elTests"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
    else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
   }
  }
@@ -795,7 +796,7 @@ function openForm(kind, record=null){
  $("#entryDialog").classList.remove("inward-qc-dialog");$("#entryDialog .dialog-head .eyebrow").textContent="NEW RECORD";
  if(kind==="returnMaterials"){openReturnMaterialForm(record);return;}
  currentKind=kind;editingRecordId=record?.id||null;const schema=schemas[kind];if(!schema)return;
- $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",issues:"New quality issue / hold / return",batches:"Add batch details",warehouseDamage:"New warehouse damage entry",vendorDamage:"New vendor damage entry"})[kind];
+ $("#dialogTitle").textContent=record?"Edit record":({movement:"New material movement",elTest:"New EL Test entry",issues:"New quality issue / hold / return",batches:"Add batch details",warehouseDamage:"New warehouse damage entry",vendorDamage:"New vendor damage entry"})[kind];
  const returnLineHints={
   "Original Serial Number":"Har module ka serial number alag line mein likhein. Example: MOD-001, next line MOD-002.",
   "Return Reason":"Serial Number ke same order mein har module ka reason alag line mein likhein.",
@@ -909,7 +910,7 @@ async function saveForm(e){
   const index=state[bucket].findIndex(x=>x.id===editingRecordId);
   if(index<0){alert("Record not found. Refresh the page and try again.");return;}
   const previous=state[bucket][index],updated={...previous,...data,updatedAt:new Date().toISOString()};
-  if(bucket==="returnMaterials"||bucket==="movements"||bucket==="warehouseDamage"||bucket==="vendorDamage"){updated["Last Updated"]=updated.updatedAt;if(bucket==="warehouseDamage"||bucket==="vendorDamage")updated["Damage ID"]=previous["Damage ID"]||previous.id;}
+  if(bucket==="returnMaterials"||bucket==="movements"||bucket==="elTests"||bucket==="warehouseDamage"||bucket==="vendorDamage"){updated["Last Updated"]=updated.updatedAt;if(bucket==="warehouseDamage"||bucket==="vendorDamage")updated["Damage ID"]=previous["Damage ID"]||previous.id;}
   state[bucket][index]=updated;savedRecord=updated;
   log("UPDATED",bucket,updated.id,data["Material Name"]||"");
  }else{
