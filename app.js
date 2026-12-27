@@ -665,7 +665,7 @@ function renderStructureGroupCard(i,r={}){
  '<div class="field structure-hold-field" '+(hold?"":"hidden")+'><label>Hold Reason *</label><textarea name="Structure Hold Reason '+i+'" '+(hold?"required":"")+'>'+escapeHTML(r["Hold Reason"]||"")+'</textarea></div>'+
  '<div class="field"><label>Status Updated Date</label><input name="Structure Status Date '+i+'" value="'+escapeHTML(formatDateDisplay(r["Status Updated Date"]||todayISO()))+'" placeholder="DD-MM-YYYY"></div><div class="field full"><label>Remarks</label><textarea name="Structure Remarks '+i+'">'+escapeHTML(r.Remarks||"")+'</textarea></div></div></section>';
 }
-function saveStructureReturnForm(form){
+async function saveStructureReturnForm(form){
  if(!form.reportValidity())return;const common={};["Return Code","Return Date","Return From","Site ID","Material Category","Photo / Document Link"].forEach(k=>common[k]=form.elements.namedItem(k)?.value||"");
  const cards=[...form.querySelectorAll(".structure-group-card")],records=[],now=new Date().toISOString();if(!cards.length){alert("Add at least one Structure Item Group.");return;}
  for(const card of cards){const i=card.dataset.structureGroup,get=n=>card.querySelector('[name="'+n+'"]')?.value?.trim()||"",chosen=get("Structure Item "+i),item=chosen==="Other"?get("Structure Other "+i):chosen,qty=Number(get("Structure Qty "+i)),status=get("Structure Status "+i),replacement=get("Structure Replacement Done "+i);
@@ -674,10 +674,10 @@ function saveStructureReturnForm(form){
  }
  if(editingRecordId){const index=state.structureReturns.findIndex(r=>r.id===editingRecordId);if(index<0){alert("Structure record nahi mila. Refresh karke try karein.");return;}const previous=state.structureReturns[index];records[0]={...previous,...records[0],id:editingRecordId,"Structure Record ID":previous["Structure Record ID"]||editingRecordId,createdAt:previous.createdAt||now};state.structureReturns[index]=records[0];log("UPDATED","structureReturns",editingRecordId,records[0]["Structure Item"]||"Structure");}
  else records.forEach(r=>{state.structureReturns.unshift(r);log("CREATED","structureReturns",r.id,r["Structure Item"]||"Structure");});
- save();records.forEach(r=>syncSheetRecord(r,"structureReturns"));editingRecordId=null;$("#entryDialog").close();render();
+ await finishRecordSave(records,"structureReturns","structureReturns");
 }
-function saveReturnMaterialForm(form){
- if($('[name="Material Category"]')?.value==="Structure"){saveStructureReturnForm(form);return;}
+async function saveReturnMaterialForm(form){
+ if($('[name="Material Category"]')?.value==="Structure"){await saveStructureReturnForm(form);return;}
  if(!form.reportValidity())return;
  const data={};for(const [key,value] of new FormData(form).entries())data[key]=DATE_FIELDS.has(key)?normalizeDateValue(value):String(value).trim();
  const individual=data["Individual Mode"]==="Yes",qty=individual?Math.min(500,Math.max(1,Number(data["Return Quantity"])||1)):1,cards=[...$("#returnModuleRows").querySelectorAll(".return-module-card")];
@@ -693,7 +693,7 @@ function saveReturnMaterialForm(form){
  });
  if(editingRecordId){const index=state.returnMaterials.findIndex(x=>x.id===editingRecordId);if(index<0){alert("Record not found. Refresh karke dobara try karein.");return;}state.returnMaterials[index]=records[0];log("UPDATED","returnMaterials",records[0].id,records[0]["Material Name"]||"");}
  else records.forEach(record=>{state.returnMaterials.unshift(record);log("CREATED","returnMaterials",record.id,record["Material Name"]||"");});
- save();records.forEach(record=>syncSheetRecord(record,"returnMaterials"));editingRecordId=null;$("#entryDialog").close();render();
+ await finishRecordSave(records,"returnMaterials","returnMaterials");
 }
 function openForm(kind, record=null){
  if(kind==="inward"){openInwardForm(record);return;}
@@ -725,7 +725,7 @@ function openForm(kind, record=null){
  $("#saveRecord").textContent=record?"Update record":"Save record";
  $("#entryDialog").showModal();
 }
-function saveInwardForm(form){
+async function saveInwardForm(form){
  if(!form.reportValidity())return;
  const formData=new FormData(form),common={};
  for(const label of inwardCommonFields)common[label]=DATE_FIELDS.has(label)?normalizeDateValue(formData.get(label)||""):String(formData.get(label)||"").trim();
@@ -784,15 +784,14 @@ function saveInwardForm(form){
  }else{
   for(const record of records){state.inward.unshift(record);log("CREATED","inward",record.id,record["Material Name"]+" "+common["Invoice Number"]);}
  }
- save();for(const record of records)syncSheetRecord(record);
- editingRecordId=null;$("#entryDialog").close();render();
+ await finishRecordSave(records,"inward","inward");
 }
-function saveForm(e){
+async function saveForm(e){
  if(e.submitter?.value==="cancel"){e.preventDefault();$("#entryDialog").close();editingRecordId=null;return;}
  e.preventDefault();
  const form=$("#entryForm");
- if(currentKind==="inward"){saveInwardForm(form);return;}
- if(currentKind==="returnMaterials"){saveReturnMaterialForm(form);return;}
+ if(currentKind==="inward"){await saveInwardForm(form);return;}
+ if(currentKind==="returnMaterials"){await saveReturnMaterialForm(form);return;}
  if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form).entries());
  for(const [key,value] of Object.entries(data)){if(DATE_FIELDS.has(key))data[key]=normalizeDateValue(value);}
@@ -824,11 +823,7 @@ function saveForm(e){
   state[bucket].unshift(record);savedRecord=record;
   log("CREATED",bucket,record.id,data["Material Name"]||"");
  }
- save();
- if(bucket==="movements"&&savedRecord)syncSheetRecord(savedRecord,"movements");
- if(bucket==="returnMaterials"&&savedRecord)syncSheetRecord(savedRecord,"returnMaterials");
- if((bucket==="warehouseDamage"||bucket==="vendorDamage")&&savedRecord)syncSheetRecord(savedRecord,bucket);
- editingRecordId=null;$("#entryDialog").close();render();
+ await finishRecordSave([savedRecord],bucket,["movements","returnMaterials","warehouseDamage","vendorDamage"].includes(bucket)?bucket:null);
 }
 function monthOfRecord(bucket,record){
  const field={inward:"Inward Date",inspections:"Inspection Date",movements:"Movement Date",issues:"Record Date",batches:"Manufacturing Date",returnMaterials:"Return Date",warehouseDamage:"Date",vendorDamage:"Date"}[bucket];
