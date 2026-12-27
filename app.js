@@ -698,6 +698,7 @@ function setupCompactFilterPanel(){
  if(count)row.appendChild(count);
  button.addEventListener("click",()=>{filterPanelOpen=!filterPanelOpen;panel.hidden=!filterPanelOpen;updateFilterTools();});
  row.prepend(button);row.appendChild(clear);
+ if(currentPage==="damageMaterials"){const bulk=$("#pageContent #registerTable .bulk-toolbar");if(bulk)row.appendChild(bulk);}
  const toolbar=panel.querySelector(".toolbar")||panel;
  let apply=panel.querySelector(".filter-apply");
  if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Apply Filters";apply.addEventListener("click",()=>applyCurrentFilters());toolbar.appendChild(apply);}
