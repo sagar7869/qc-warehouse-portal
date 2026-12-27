@@ -265,3 +265,5 @@ button,.nav-link,.module-card{touch-action:manipulation}
 .filter-popover .field input:focus,.filter-popover .field select:focus{outline:2px solid #b6dce8;border-color:#1683a0;box-shadow:0 0 0 3px #1683a015}
 .filter-popover .filter-apply{box-shadow:0 3px 10px #126b831f}
 @media(max-width:700px){.table-wrap th,.table-wrap td{padding:6px 8px;font-size:10px}.filter-tools{flex-wrap:wrap}.filter-tools .tag{margin-left:auto}}
+
+/* EL Test module keeps the existing register table and compact filter design. */
