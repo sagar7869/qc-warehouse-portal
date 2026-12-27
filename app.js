@@ -721,7 +721,7 @@ function openForm(kind, record=null){
  return '<div class="field '+(type==="textarea"?"full":"")+'"><label>'+label+(req?" *":"")+'</label>'+input+(hint?'<div class="muted">'+hint+'</div>':"")+'</div>';
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?formatDateDisplay(value,key==="Last Updated"):value??"";}}
- if(kind==="warehouseDamage"||kind==="vendorDamage"){const select=$('[name="Material Name"]'),custom=$('[name="Custom Material Name"]');if(record&&select&&![...select.options].some(o=>o.value===record["Material Name"])){select.value="__add_new__";custom.value=record["Material Name"]||"";}const show=select?.value==="__add_new__";if(custom){custom.hidden=!show;custom.required=show;}if(!record)$(`[name="Date"]`).value=formatDateDisplay(todayISO());}
+ if(kind==="warehouseDamage"||kind==="vendorDamage"){if(!record)$('[name="Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="movement"){$('[name="Movement Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="issues"){$('[name="Record Date"]').value=formatDateDisplay(todayISO());}
  else if(kind==="warehouseDamage"||kind==="vendorDamage"){$('[name="Date"]').value=formatDateDisplay(todayISO());}
