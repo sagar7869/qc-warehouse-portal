@@ -224,3 +224,29 @@ button,.nav-link,.module-card{touch-action:manipulation}
 .toast.toast-hide{opacity:0;transform:translateY(-5px);transition:.22s ease}
 @keyframes toastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:700px){.toast-host{right:12px;top:62px;width:min(330px,calc(100vw - 24px))}.filter-tools{margin-bottom:7px}.filter-panel{padding:10px!important}}
+
+
+/* Compact filter popover: one/two-row layout, stable while choosing dates */
+.filter-anchor{position:relative;z-index:30;margin:0 0 10px}
+.filter-tools{display:flex;align-items:center;gap:9px;margin:0}
+.filter-tools .tag{margin-left:2px}
+.filter-toggle{min-height:34px;padding:6px 13px;white-space:nowrap}
+.filter-popover{position:absolute!important;left:0;top:calc(100% + 7px);width:min(880px,calc(100vw - 300px));max-width:calc(100vw - 28px);margin:0!important;padding:12px!important;background:#fff;z-index:80;box-shadow:0 16px 42px #102a4330;border:1px solid #d6e0e8;border-radius:13px}
+.filter-popover[hidden]{display:none!important}
+.filter-popover .form-grid{display:grid;grid-template-columns:repeat(4,minmax(125px,1fr));gap:8px 10px}
+.filter-popover .field{min-width:0;gap:4px}
+.filter-popover .field label{font-size:11px;font-weight:700;color:#526477}
+.filter-popover .field input,.filter-popover .field select{min-height:34px;height:34px;padding:5px 8px;font-size:12px;border-radius:7px;min-width:0}
+.filter-popover .field.full{grid-column:span 2}
+.filter-popover .toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.filter-popover .filter-apply{min-height:34px;padding:6px 13px;white-space:nowrap}
+.filter-popover .filter-apply:focus{outline:2px solid #83b9d4;outline-offset:2px}
+.filter-popover input[type="date"]{cursor:pointer}
+@media(max-width:760px){
+ .filter-popover{width:calc(100vw - 26px);max-width:calc(100vw - 26px);left:0;padding:10px!important}
+ .filter-popover .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .filter-popover .field.full{grid-column:1/-1}
+ .filter-popover .field input,.filter-popover .field select{min-height:38px;height:38px;font-size:13px}
+ .filter-popover .toolbar{flex-wrap:wrap}
+}
+@media(max-width:380px){.filter-popover .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.filter-popover .field label{font-size:10px}}
