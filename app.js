@@ -218,10 +218,21 @@ function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
    throw new Error(action==="delete"?"Delete sheet par verify nahi hua.":"Record sheet par verify nahi hua.");
   }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,action,error);throw error;});
 }
+async function confirmSheetBucketInitialized(bucket){
+ await fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"initialize",bucket})});
+ for(let attempt=0;attempt<8;attempt++){
+  if(attempt)await new Promise(resolve=>setTimeout(resolve,500));
+  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+  if(!response.ok)continue;
+  const result=await response.json();
+  if(result.success&&result.initialized===true)return true;
+ }
+ throw new Error("Google Sheet initialization confirm nahi hua: "+bucket+". Is bucket ka sync safe mode mein rok diya gaya.");
+}
 async function reconcileSheetRowsWithPortal(bucket,result){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
- if(!result?.success)throw new Error(result?.error||"Google Sheet read failed.");
- const sheetRows=Array.isArray(result.records)?result.records:[];
+ if(!result?.success||!Array.isArray(result.records))throw new Error(result?.error||"Google Sheet read failed; reconciliation cancelled.");
+ const sheetRows=result.records;
  const initialized=result.initialized===true;
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
@@ -265,15 +276,15 @@ async function reconcileSheetRowsWithPortal(bucket,result){
    cloudOnly.push(id);
   }else{
    const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
-   state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>String(item.originalId||"")!==id)].slice(0,20);
+   state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>!(item.bucket===bucket&&String(item.originalId||item.record?.id||"")===id))].slice(0,20);
+   localStorage.setItem(storeKey,JSON.stringify(state));
    if(cloudUser&&cloudReady){
-    await Promise.all([deleteDoc(doc(userRecordsRef(),id)),setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry})]);
+    await setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry});
+    await deleteDoc(doc(userRecordsRef(),id));
    }
   }
  }
- if(!initialized){
-  await fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"initialize",bucket})});
- }
+ if(!initialized)await confirmSheetBucketInitialized(bucket);
  const changed=JSON.stringify(state[bucket]||[])!==JSON.stringify(merged);
  state[bucket]=merged;
  localStorage.setItem(storeKey,JSON.stringify(state));
