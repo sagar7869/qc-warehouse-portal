@@ -95,7 +95,7 @@ function inwardDateKey(value){
  return String(y).padStart(4,"0")+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0");
 }
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[]}');
-state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= []; state.deletedRecords ||= [];
+state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= []; state.deletedRecords ||= []; state.restoredDeletedIds ||= [];
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const pendingRecords = new Map();
 let sheetSyncInFlight = null;
@@ -289,7 +289,7 @@ async function initializeCloud(user){
     }
   }
   await Promise.all(uploads);
-  const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].map(item=>[item.id,item]));
+  const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
   for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
   state = merged;
@@ -306,7 +306,7 @@ async function initializeCloud(user){
      const index=list.findIndex(record=>record.id===id);
      if(index>=0)list[index]=item.record;else list.unshift(item.record);
     }
-    const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].map(item=>[item.id,item]));
+    const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].filter(item=>!(state.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
     for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
     state = latest;
@@ -1066,10 +1066,19 @@ function exportCsv(selectedKind=null){
  const csv=[keys.join(","),...rows.map(r=>keys.map(k=>"\""+String(r[k]??"").replace(/"/g,'""')+"\"").join(","))].join("\r\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="QC_Master_Backup_"+todayISO()+".csv";a.click();URL.revokeObjectURL(a.href);
 }
+async function moveSingleRecordToRecentlyDeleted(bucket,id){
+ const record=(state[bucket]||[]).find(item=>item.id===id);if(!record)return;
+ const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString()};
+ state.deletedRecords=[entry,...(state.deletedRecords||[])].slice(0,20);state[bucket]=state[bucket].filter(item=>item.id!==id);
+ log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
+ const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}
+ if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
+ const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Delete saved in app","Cloud or Sheet cleanup needs attention.","warning");else showToast("Moved to Recently Deleted","You can restore this record from the home screen.");
+}
 async function restoreDeletedRecord(deletedId){
  const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
  if((state[entry.bucket]||[]).some(record=>record.id===entry.originalId)){showToast("Already restored","This record is already in the register.","warning");return;}
- const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};state[entry.bucket]=[record,...(state[entry.bucket]||[])];state.deletedRecords=(state.deletedRecords||[]).filter(item=>item.id!==deletedId);
+ const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};state[entry.bucket]=[record,...(state[entry.bucket]||[])];state.deletedRecords=(state.deletedRecords||[]).filter(item=>item.id!==deletedId);state.restoredDeletedIds=[...(state.restoredDeletedIds||[]),deletedId].slice(-100);
  log("RESTORED",entry.bucket,record.id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
  const tasks=[];if(cloudUser&&cloudReady){tasks.push(setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record}));tasks.push(deleteDoc(doc(userRecordsRef(),deletedId)));}
  if(entry.bucket==="inward"||entry.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))tasks.push(syncSheetRecord(record,entry.bucket,"upsert"));
@@ -1114,7 +1123,7 @@ document.addEventListener("click",e=>{
  const go=e.target.closest("[data-goto]");if(go){currentPage=go.dataset.goto;render();return;}
  const add=e.target.closest("[data-add]");if(add){openForm(add.dataset.add);return;}
  const edit=e.target.closest("[data-edit]");if(edit){const bucket=edit.dataset.edit;const formKind=({inward:"inward",movements:"movement",elTests:"elTest",issues:"issues",batches:"batches",returnMaterials:"returnMaterials",structureReturns:"returnMaterials",warehouseDamage:"warehouseDamage",vendorDamage:"vendorDamage"})[bucket];const record=(state[bucket]||[]).find(x=>x.id===edit.dataset.id);if(record&&formKind)openForm(formKind,record);return;}
- const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete;const record=(state[bucket]||[]).find(x=>x.id===del.dataset.id);if(!record)return;if(!confirm("Delete this record permanently? It will also be removed from your cloud-synced portal."))return;const removeRecord=async()=>{try{if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),del.dataset.id));if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))syncSheetRecord(record,bucket,"delete");state[bucket]=state[bucket].filter(x=>x.id!==del.dataset.id);log("DELETED",bucket,del.dataset.id,record["Material Name"]||record["Vendor Name"]||"Record");save();render();}catch(error){console.error("Delete failed:",error);alert("Record cloud se delete nahi hua. Please internet check karke dobara try karein.");}};removeRecord();return;}
+ const del=e.target.closest("[data-delete]");if(del){const bucket=del.dataset.delete,id=del.dataset.id;const record=(state[bucket]||[]).find(x=>x.id===id);if(!record)return;if(!confirm("Delete this record? You can restore it from Recently Deleted on the home screen."))return;moveSingleRecordToRecentlyDeleted(bucket,id);return;}
  const exportKind=e.target.closest("[data-export-kind]");if(exportKind){exportCsv(exportKind.dataset.exportKind);return;}
  if(e.target.id==="exportCsv")exportCsv();
  if(e.target.id==="exportMonthlyExcel")exportMonthlyExcel();
