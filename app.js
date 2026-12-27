@@ -103,7 +103,7 @@ const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",returnMaterials:
 const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity"];
 const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Bracing","Pipe","Inverter","ACDB","DCDB","Earthing Rod"];
 function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
-function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];}
+function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];ensureMasterDatalists();}
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
 const COMPANY_NAME_FIELDS = new Set(["Company","Company / Make","Vendor Name","Material Replacement Company","Replacement Company"]);
 let companyNameOptions = [], itemNameOptions = [], warehouseNameOptions = [];
