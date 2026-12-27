@@ -250,3 +250,18 @@ button,.nav-link,.module-card{touch-action:manipulation}
  .filter-popover .toolbar{flex-wrap:wrap}
 }
 @media(max-width:380px){.filter-popover .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.filter-popover .field label{font-size:10px}}
+
+
+/* Professional compact register tables and clear filter states */
+.table-wrap th,.table-wrap td{padding:6px 9px;font-size:11px;line-height:1.35}
+.table-wrap th{font-size:9px;letter-spacing:.55px;padding-top:8px;padding-bottom:8px}
+.table-wrap tbody tr:nth-child(even){background:#f8fafc}
+.table-wrap tbody tr:hover{background:#edf6fa}
+.table-wrap td{color:#263b4b}
+.filter-toggle.is-active{background:#e3f2f7!important;border-color:#1683a0!important;color:#075a72!important;font-weight:750;box-shadow:0 0 0 2px #1683a01c}
+.filter-clear{border-color:#d7a4a4!important;color:#a23b3b!important;background:#fffafa!important}
+.filter-clear[hidden]{display:none!important}
+.filter-popover{border-color:#cbd9e3;box-shadow:0 18px 46px #102a4338}
+.filter-popover .field input:focus,.filter-popover .field select:focus{outline:2px solid #b6dce8;border-color:#1683a0;box-shadow:0 0 0 3px #1683a015}
+.filter-popover .filter-apply{box-shadow:0 3px 10px #126b831f}
+@media(max-width:700px){.table-wrap th,.table-wrap td{padding:6px 8px;font-size:10px}.filter-tools{flex-wrap:wrap}.filter-tools .tag{margin-left:auto}}
