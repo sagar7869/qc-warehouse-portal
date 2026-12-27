@@ -652,7 +652,7 @@ function render(){
 function inwardFieldHTML(label,type,extra,name,value=""){
  const req=extra===true,opts=Array.isArray(extra)?extra:[];
  const safe=escapeHTML(value??"");
- let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type==="date"?"text":type}" ${type==="date"?"":""} ${label==="Material Name"?"list=\"itemNameOptions\" autocomplete=\"off\"":""} value="${type==="date"?(normalizeDateValue(value)||todayISO()):safe}" ${req?"required":""}>`;
+ let input=type==="textarea"?`<textarea name="${name}" ${req?"required":""}>${safe}</textarea>`:type==="select"?`<select name="${name}" ${req?"required":""}><option value="">Select…</option>${opts.map(o=>`<option ${String(value)===o?"selected":""}>${o}</option>`).join("")}</select>`:`<input name="${name}" type="${type}" ${type==="date"?"":""} ${label==="Material Name"?"list=\"itemNameOptions\" autocomplete=\"off\"":""} value="${type==="date"?(normalizeDateValue(value)||todayISO()):safe}" ${req?"required":""}>`;
  const displayLabel=label==="Vendor Name"?"Vendor / Sending Warehouse":label;
  return `<div class="field ${type==="textarea"?"full":""}"><label>${displayLabel}${req?" *":""}</label>${input}</div>`;
 }
@@ -813,7 +813,7 @@ function openForm(kind, record=null){
  }).join("");
  if(record){for(const [key,value] of Object.entries(record)){const field=$('[name="'+CSS.escape(key)+'"]');if(field)field.value=DATE_FIELDS.has(key)?normalizeDateValue(value):value??"";}}
  $("#dialogFields").querySelectorAll('input[type="date"]').forEach(input=>{if(!input.value)input.value=todayISO();});
- else if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
+ if(kind==="returnMaterials"){$('[name="Return Code"]').value=uid("RET");$('[name="Return Date"]').value=formatDateDisplay(todayISO());$('[name="Status Updated Date"]').value=formatDateDisplay(todayISO());$('[name="Last Updated"]').value=new Date().toISOString();}
  if(kind==="returnMaterials"){$('[name="Return Code"]').readOnly=true;$('[name="Last Updated"]').readOnly=true;}
  ensureMasterDatalists();
  const materialInput=$('[name="Material Name"]');if(materialInput instanceof HTMLInputElement)materialInput.setAttribute("list","itemNameOptions");
