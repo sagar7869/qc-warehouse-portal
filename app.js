@@ -608,10 +608,8 @@ function setupCompactFilterPanel(){
  updateFilterTools();
  panel.querySelectorAll('input[type="date"]').forEach(input=>{
   const field=input.closest(".field");
-  field?.addEventListener("click",event=>{
-   if(event.target===input||event.target.tagName==="LABEL"){
-    if(typeof input.showPicker==="function"){try{input.showPicker();}catch(_){}}
-   }
+  field?.addEventListener("click",()=>{
+   if(typeof input.showPicker==="function"){try{input.showPicker();}catch(_){}}
   });
  });
 }
