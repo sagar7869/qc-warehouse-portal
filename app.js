@@ -98,6 +98,7 @@ let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspecti
 state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= [];
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const pendingRecords = new Map();
+let sheetSyncInFlight = null;
 const SHEET_TWO_WAY_BUCKETS = ["movements","returnMaterials","structureReturns","otherMaterialReturns","warehouseDamage","vendorDamage","elTests"];
 const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",elTests:"EL Test Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
 const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity"];
@@ -226,7 +227,7 @@ async function reconcileSheetBucketWithPortal(bucket){
   const cloud=cloudById.get(id);
   const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
   const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
-  if(cloud&&cloudTime>sheetTime){
+  if(cloud&&cloudTime>sheetTime+2000){
    await syncSheetRecord(cloud,bucket,"upsert");
    merged.push(cloud);
   }else{
@@ -238,7 +239,7 @@ async function reconcileSheetBucketWithPortal(bucket){
  // Successful sheet read + missing ID = row deleted in the Google Sheet.
  for(const [id,cloud] of cloudById){
   if(!sheetById.has(id)){
-   if(["movements","warehouseDamage","vendorDamage"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
+   if(["movements","warehouseDamage","vendorDamage","elTests"].includes(bucket)&&result.initialized!==true){await syncSheetRecord(cloud,bucket,"upsert");merged.push(cloud);}
    else if(cloudUser&&cloudReady) await deleteDoc(doc(userRecordsRef(),id));
   }
  }
@@ -249,12 +250,16 @@ async function reconcileSheetBucketWithPortal(bucket){
  return merged.length;
 }
 async function reconcileReturnMaterialsWithSheet(){
- const results={};
- for(const bucket of SHEET_TWO_WAY_BUCKETS){
-  try{results[bucket]=await reconcileSheetBucketWithPortal(bucket);}
-  catch(error){console.warn("Google Sheet two-way sync unavailable:",bucket,error);results[bucket]=null;}
- }
- return results;
+ if(sheetSyncInFlight)return sheetSyncInFlight;
+ sheetSyncInFlight=(async()=>{
+  const pairs=await Promise.all(SHEET_TWO_WAY_BUCKETS.map(async bucket=>{
+   try{return [bucket,await reconcileSheetBucketWithPortal(bucket)];}
+   catch(error){console.warn("Google Sheet two-way sync unavailable:",bucket,error);return [bucket,null];}
+  }));
+  return Object.fromEntries(pairs);
+ })();
+ try{return await sheetSyncInFlight;}
+ finally{sheetSyncInFlight=null;}
 }
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
 async function initializeCloud(user){
@@ -1140,9 +1145,11 @@ $("#entryForm").addEventListener("submit",saveForm);
 $("#entryDialog").querySelectorAll('[value="cancel"]').forEach(button=>button.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;}));
 $("#entryDialog").querySelector(".dialog-head .icon-btn")?.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;});
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
-// Poll Sheets while portal is open so sheet edits/deletions sync back to Firebase and the portal.
- window.setInterval(()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();},60000);
- window.addEventListener("focus",()=>{if(cloudUser&&cloudReady)reconcileReturnMaterialsWithSheet();});
+// Fast automatic two-way Sheet sync. Avoid overlapping runs; sheet changes appear within about 10 seconds while the portal is open.
+ window.setInterval(()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();},10000);
+ const syncOnReturn=()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();};
+ window.addEventListener("focus",syncOnReturn);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncOnReturn();});
  $("#today").textContent=formatDateDisplay(todayISO());
 let deferredInstallPrompt=null;
 window.addEventListener("beforeinstallprompt",event=>{
