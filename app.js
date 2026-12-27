@@ -97,6 +97,7 @@ function inwardDateKey(value){
 let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[]}');
 state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= [];
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
+const pendingRecords = new Map();
 const SHEET_TWO_WAY_BUCKETS = ["movements","returnMaterials","structureReturns","otherMaterialReturns","warehouseDamage","vendorDamage"];
 const RETURN_SHEET_ID_HEADERS = {movements:"Movement Record ID",returnMaterials:"Module Record ID",structureReturns:"Structure Record ID",otherMaterialReturns:"Other Material Record ID",warehouseDamage:"Damage Record ID",vendorDamage:"Damage Record ID"};
 const cloudBuckets = ["inward","inspections","issues","batches",...SHEET_TWO_WAY_BUCKETS,"damageMaterialOptions","activity"];
@@ -105,29 +106,29 @@ function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).f
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];}
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
 const COMPANY_NAME_FIELDS = new Set(["Company","Company / Make","Vendor Name","Material Replacement Company","Replacement Company"]);
-let companyNameOptions = [];
+let companyNameOptions = [], itemNameOptions = [], warehouseNameOptions = [];
 function isCompanyNameField(label){return COMPANY_NAME_FIELDS.has(String(label||"").trim());}
-function refreshCompanyNameDatalist(){
- const list=document.getElementById("companyNameOptions");
- if(!list)return;
- list.innerHTML=companyNameOptions.map(name=>'<option value="'+escapeHTML(name)+'"></option>').join("");
+function setDatalistOptions(id,values){
+ const list=document.getElementById(id);if(!list)return;
+ list.innerHTML=[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()].map(name=>'<option value="'+escapeHTML(name)+'"></option>').join("");
 }
-function ensureCompanyNameDatalist(){
- const form=$("#entryForm");
- if(!form)return;
- let list=document.getElementById("companyNameOptions");
- if(!list){list=document.createElement("datalist");list.id="companyNameOptions";form.appendChild(list);}
- refreshCompanyNameDatalist();
+function ensureMasterDatalists(){
+ const form=$("#entryForm");if(!form)return;
+ [["companyNameOptions",companyNameOptions],["itemNameOptions",[...damageMaterialOptions(),...itemNameOptions]],["warehouseNameOptions",warehouseNameOptions]].forEach(([id,values])=>{
+  let list=document.getElementById(id);if(!list){list=document.createElement("datalist");list.id=id;form.appendChild(list);}
+  setDatalistOptions(id,values);
+ });
 }
 async function loadCompanyNameOptions(){
  try{
   const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
-  if(!response.ok)throw new Error("Company list read failed: "+response.status);
+  if(!response.ok)throw new Error("Master list read failed: "+response.status);
   const result=await response.json();
-  if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Invalid Company Name list response.");
-  companyNameOptions=[...new Map(result.names.map(value=>String(value||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
-  ensureCompanyNameDatalist();
- }catch(error){console.warn("Company Name suggestions unavailable:",error);}
+  if(!result.success||!Array.isArray(result.names)||!Array.isArray(result.itemNames)||!Array.isArray(result.warehouseNames))throw new Error(result.error||"Invalid master list response.");
+  const unique=values=>[...new Map(values.map(v=>String(v||"").trim()).filter(Boolean).map(name=>[name.toLowerCase(),name])).values()];
+  companyNameOptions=unique(result.names);itemNameOptions=unique(result.itemNames);warehouseNameOptions=unique(result.warehouseNames);
+  ensureMasterDatalists();
+ }catch(error){console.warn("Company Name master suggestions unavailable:",error);}
 }
 
 function sheetRecord(record,bucket="inward"){
@@ -172,11 +173,20 @@ function sheetRecord(record,bucket="inward"){
  };
 }
 function syncSheetRecord(record,bucket="inward",action="upsert"){
- if(!record?.id)return Promise.resolve();
+ if(!record?.id)return Promise.resolve(false);
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
  return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
-  .then(()=>console.info("Google Sheet sync request sent:",record.id,bucket,action))
-  .catch(error=>{console.error("Google Sheet sync request failed:",record.id,error);throw error;});
+  .then(async()=>{
+   if(action==="delete")return true;
+   for(let attempt=0;attempt<5;attempt++){
+    if(attempt)await new Promise(resolve=>setTimeout(resolve,450));
+    const response=await fetch(SHEET_SYNC_URL+"?action=verify&bucket="+encodeURIComponent(bucket)+"&id="+encodeURIComponent(record.id)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+    if(!response.ok)continue;
+    const result=await response.json();
+    if(result.success&&result.verified)return true;
+   }
+   throw new Error("Record sheet par verify nahi hua.");
+  }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,error);throw error;});
 }
 async function reconcileSheetBucketWithPortal(bucket){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket)) throw new Error("Sheet sync bucket is not enabled: "+bucket);
@@ -268,6 +278,11 @@ async function initializeCloud(user){
       const value = item.data();
       if (cloudBuckets.includes(value.bucket) && value.record) latest[value.bucket].push(value.record);
     });
+    for(const [id,item] of pendingRecords){
+     const list=latest[item.bucket]||(latest[item.bucket]=[]);
+     const index=list.findIndex(record=>record.id===id);
+     if(index>=0)list[index]=item.record;else list.unshift(item.record);
+    }
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
