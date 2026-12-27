@@ -535,9 +535,20 @@ function applyCurrentFilters(){
 }
 function setupCompactFilterPanel(){
  let panel=$("#pageContent .inward-filter-panel"),fields=null,count=null;
- if(panel){fields=panel.querySelector(".form-grid");count=panel.querySelector("#inwardCount,#movementCount");}
- else if(currentPage==="damageMaterials"||currentPage==="returnMaterials"){
-  panel=$("#pageContent .panel");fields=panel?.querySelector(".form-grid");count=panel?.querySelector("#damageCount,#returnCount");
+ if(panel){
+  fields=panel.querySelector(".form-grid");count=panel.querySelector("#inwardCount,#movementCount");
+ }else if(currentPage==="damageMaterials"||currentPage==="returnMaterials"){
+  const container=$("#pageContent .panel");fields=container?.querySelector(".form-grid");
+  count=container?.querySelector("#damageCount,#returnCount");
+  if(container&&fields){
+   panel=document.createElement("div");panel.className="panel filter-popover";
+   const tabs=container.querySelector("[data-damage-tab]")?.closest(".toolbar");
+   if(tabs)tabs.after(panel);else container.insertBefore(panel,fields);
+   panel.append(fields);
+   const countBar=document.createElement("div");countBar.className="toolbar";
+   if(count){count.remove();countBar.append(count);}
+   panel.append(countBar);
+  }
  }
  if(!panel||!fields)return;
  if(filterPanelPage!==currentPage){filterPanelPage=currentPage;filterPanelOpen=false;}
@@ -549,7 +560,7 @@ function setupCompactFilterPanel(){
  row.prepend(button);
  const toolbar=panel.querySelector(".toolbar")||panel;
  let apply=panel.querySelector(".filter-apply");
- if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Search / Apply Filters";apply.addEventListener("click",()=>{applyCurrentFilters();});toolbar.appendChild(apply);}
+ if(!apply){apply=document.createElement("button");apply.type="button";apply.className="primary small filter-apply";apply.textContent="Search / Apply Filters";apply.addEventListener("click",()=>applyCurrentFilters());toolbar.appendChild(apply);}
  panel.classList.add("filter-popover");
  panel.parentNode.insertBefore(anchor,panel);
  anchor.append(row,panel);
