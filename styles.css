@@ -357,3 +357,21 @@ button,.nav-link,.module-card{touch-action:manipulation}
  .app-shell.damage-material-page .filter-tools>.bulk-toolbar{gap:5px}
  .app-shell.damage-material-page .panel{padding:9px}
 }
+
+
+/* Damage Material: move both summary figures into the right side of the action row. */
+.app-shell.damage-material-page .filter-tools{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;min-width:0}
+.app-shell.damage-material-page .filter-tools>.filter-toggle{order:1;flex:0 0 auto}
+.app-shell.damage-material-page .filter-tools>.bulk-toolbar{order:2;flex:0 0 auto}
+.app-shell.damage-material-page .filter-tools>.filter-clear{order:3;flex:0 0 auto}
+.app-shell.damage-material-page .damage-inline-stats{order:4;margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:16px;min-width:0;padding:0 3px}
+.app-shell.damage-material-page .damage-inline-metric{display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+.app-shell.damage-material-page .damage-inline-metric small{font-size:10px;color:var(--muted);font-weight:600}
+.app-shell.damage-material-page .damage-inline-metric b{font-size:14px;line-height:1;color:var(--text);font-weight:750;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ .app-shell.damage-material-page .filter-tools{flex-wrap:wrap}
+ .app-shell.damage-material-page .damage-inline-stats{margin-left:auto;gap:10px}
+}
+@media(max-width:460px){
+ .app-shell.damage-material-page .damage-inline-stats{width:100%;justify-content:flex-end;padding-top:3px}
+}
