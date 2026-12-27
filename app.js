@@ -1069,9 +1069,9 @@ function exportCsv(selectedKind=null){
 async function moveSingleRecordToRecentlyDeleted(bucket,id){
  const record=(state[bucket]||[]).find(item=>item.id===id);if(!record)return;
  const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString()};
- state.deletedRecords=[entry,...(state.deletedRecords||[])].slice(0,20);state[bucket]=state[bucket].filter(item=>item.id!==id);
+ state.deletedRecords=[entry,...(state.deletedRecords||[])];const pruned=state.deletedRecords.splice(20);state[bucket]=state[bucket].filter(item=>item.id!==id);
  log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}
+ const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));for(const oldEntry of pruned)tasks.push(deleteDoc(doc(userRecordsRef(),oldEntry.id)));}
  if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
  const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Delete saved in app","Cloud or Sheet cleanup needs attention.","warning");else showToast("Moved to Recently Deleted","You can restore this record from the home screen.");
 }
