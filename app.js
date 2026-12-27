@@ -247,12 +247,12 @@ async function reconcileSheetRowsWithPortal(bucket,result){
   const cloud=cloudById.get(id);
   const sheetTime=Date.parse(sheetRow["Last Updated"]||"")||0;
   const cloudTime=Date.parse(cloud?.updatedAt||cloud?.["Last Updated"]||"")||0;
-  if(cloud&&cloudTime>sheetTime+2000){
+  if(cloud&&cloudTime>sheetTime){
    await syncSheetRecord(cloud,bucket,"upsert",true);
    merged.push(cloud);
   }else{
    const record={...(cloud||{}),...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||cloudTime||Date.now()).toISOString()};
-   if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime+2000))await setDoc(doc(userRecordsRef(),id),{bucket,record});
+   if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime))await setDoc(doc(userRecordsRef(),id),{bucket,record});
    merged.push(record);
   }
  }
