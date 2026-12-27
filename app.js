@@ -1054,15 +1054,31 @@ async function deleteSelectedRecords(){
  const selected=[...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>({bucket:el.dataset.selectRecord,id:el.dataset.id}));
  if(!selected.length){alert("Pehle kam se kam ek record select karein.");return;}
  if(!confirm(selected.length+" selected record(s) permanently delete karne hain? Cloud portal aur connected Google Sheet se bhi remove ho sakte hain."))return;
- const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting…";}
+ const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting 0/"+selected.length+"…";}
  try{
-  for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;
-   if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),item.id));
-   if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))await syncSheetRecord(record,item.bucket,"delete");
-   state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");
-  }
-  save();render();alert(selected.length+" selected record(s) deleted successfully.");
- }catch(error){console.error("Bulk delete failed:",error);save();render();alert("Kuch records delete nahi ho paye. Internet / sheet sync check karein.");}
+  const jobs=selected.map(async item=>{
+   const record=(state[item.bucket]||[]).find(x=>x.id===item.id);
+   if(!record)return {item,skipped:true};
+   const tasks=[];
+   if(cloudUser&&cloudReady)tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));
+   if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))tasks.push(syncSheetRecord(record,item.bucket,"delete"));
+   await Promise.all(tasks);
+   return {item,record};
+  });
+  let completed=0;
+  const results=await Promise.allSettled(jobs);
+  const failed=[];
+  results.forEach((result,index)=>{
+   if(result.status==="fulfilled"){
+    const value=result.value;if(!value.skipped){const {item,record}=value;state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
+    completed++;
+   }else{failed.push(selected[index]);console.error("Selected record delete failed:",selected[index],result.reason);}
+   if(button)button.textContent="Deleting "+completed+"/"+selected.length+"…";
+  });
+  save();render();
+  if(failed.length)alert(completed+" record(s) deleted. "+failed.length+" record(s) could not be deleted; please retry those records.");
+  else alert(completed+" selected record(s) deleted successfully.");
+ }catch(error){console.error("Bulk delete failed:",error);save();render();alert("Selected records delete nahi ho paye. Internet / sheet sync check karein.");}
 }
 document.addEventListener("change",e=>{
  if(e.target.matches("[data-select-all]")){const table=e.target.closest(".table-wrap");table?.querySelectorAll('input[data-select-record]').forEach(cb=>cb.checked=e.target.checked);}
