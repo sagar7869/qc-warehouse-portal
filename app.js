@@ -298,7 +298,8 @@ async function reconcileReturnMaterialsWithSheet(){
   for(const bucket of SHEET_TWO_WAY_BUCKETS){
    if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);pairs.push([bucket,null]);continue;}
    const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
-   pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);
+   try{pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);}
+   catch(error){console.warn("Google Sheet bucket sync failed:",bucket,error);pairs.push([bucket,null]);}
   }
   return Object.fromEntries(pairs);
  })();
@@ -372,7 +373,8 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  await reconcileReturnMaterialsWithSheet();
+  try{await reconcileReturnMaterialsWithSheet();}
+  catch(error){console.warn("Initial Google Sheet sync will retry automatically:",error);}
   startSheetAutoSync();
   console.info("QC Portal Firestore + all connected Google Sheet tabs sync ready for", user.uid);
 }
