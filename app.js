@@ -172,12 +172,12 @@ function sheetRecord(record,bucket="inward"){
   "Record ID":record.id
  };
 }
-function syncSheetRecord(record,bucket="inward",action="upsert"){
+function syncSheetRecord(record,bucket="inward",action="upsert",verify=false){
  if(!record?.id)return Promise.resolve(false);
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
  return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
   .then(async()=>{
-   if(action==="delete")return true;
+   if(action==="delete"||!verify)return true;
    for(let attempt=0;attempt<5;attempt++){
     if(attempt)await new Promise(resolve=>setTimeout(resolve,450));
     const response=await fetch(SHEET_SYNC_URL+"?action=verify&bucket="+encodeURIComponent(bucket)+"&id="+encodeURIComponent(record.id)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
@@ -344,7 +344,7 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
   showToast("Cloud Sync Failed","Record local register mein hai, lekin Firebase sync complete nahi hua.","warning");
  }
  if(sheetBucket){
-  try{await Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket)));showToast("Sheet Updated Successfully","Google Sheet mein record verify ho gaya.");}
+  try{await Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket,"upsert",true)));showToast("Sheet Updated Successfully","Google Sheet mein record verify ho gaya.");}
   catch(error){showToast("Sheet Update Failed","Portal mein record dikh raha hai, lekin Google Sheet update verify nahi hua.","warning");}
  }
 }
