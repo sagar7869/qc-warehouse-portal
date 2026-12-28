@@ -258,7 +258,7 @@ function normalizeLegacyInwardRecord(source){
    changed=true;
   }
  }
- if(history.length&&!Array.isArray(source.inspectionHistory)){record.inspectionHistory=history;changed=true;}
+ if(history.length&&(!Array.isArray(source.inspectionHistory)||source.inspectionHistory.length===0)){record.inspectionHistory=history;changed=true;}
  return {record,changed};
 }
 function refreshVisibleRegistersForBuckets(buckets){
