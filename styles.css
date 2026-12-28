@@ -485,3 +485,13 @@ button,.nav-link,.module-card{touch-action:manipulation}
 #registerTable .inward-table-wrap::-webkit-scrollbar{height:10px;}
 #registerTable .inward-table-wrap::-webkit-scrollbar-thumb{background:#9aabb8;border-radius:8px;}
 #registerTable .inward-table-wrap::-webkit-scrollbar-track{background:#edf2f5;border-radius:8px;}
+
+
+/* Consistent two-way horizontal scrolling for every register table. */
+#pageContent{min-width:0;max-width:100%;}
+#pageContent .table-wrap{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto!important;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:thin;scrollbar-gutter:stable;}
+#pageContent .table-wrap table{width:max-content!important;min-width:100%;table-layout:auto;}
+#pageContent .table-wrap th,#pageContent .table-wrap td{white-space:nowrap;}
+#pageContent .table-wrap::-webkit-scrollbar{height:9px;}
+#pageContent .table-wrap::-webkit-scrollbar-thumb{background:#9aabb8;border-radius:8px;}
+#pageContent .table-wrap::-webkit-scrollbar-track{background:#edf2f5;border-radius:8px;}
