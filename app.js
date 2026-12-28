@@ -279,7 +279,15 @@ async function reconcileSheetRowsWithPortal(bucket,result){
   }else{
    // This branch is reached only after a successful, initialized Sheet read.
    // A missing row means it was deleted in Google Sheets; reflect that deletion in the Portal.
-   if(pendingRecords.has(id)){merged.push(cloud);continue;}
+   if(pendingRecords.has(id)){
+    const pending=pendingRecords.get(id);
+    try{
+     await setDoc(doc(userRecordsRef(),id),{bucket,record:pending.record});
+     await syncSheetRecord(pending.record,bucket,"upsert",true);
+     pendingRecords.delete(id);
+    }catch(error){console.warn("Pending Sheet/Cloud save retry:",bucket,id,error);}
+    merged.push(pending.record||cloud);continue;
+   }
    const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
    state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>!(item.bucket===bucket&&String(item.originalId||item.record?.id||"")===id))].slice(0,20);
    localStorage.setItem(storeKey,JSON.stringify(state));
@@ -435,7 +443,7 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
   const writes=saved.map(record=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}));
   if(optionRecord)writes.push(setDoc(doc(userRecordsRef(),optionRecord.id),{bucket:"damageMaterialOptions",record:optionRecord}));
   for(const activityRecord of (state.activity||[]).slice(0,saved.length))writes.push(setDoc(doc(userRecordsRef(),activityRecord.id),{bucket:"activity",record:activityRecord}));
-  tasks.push(Promise.all(writes).then(()=>saved.forEach(record=>pendingRecords.delete(record.id))));
+  tasks.push(Promise.all(writes));
  }else{
   tasks.push(Promise.reject(new Error("Firebase connection is not ready.")));
  }
