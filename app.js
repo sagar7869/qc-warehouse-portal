@@ -43,7 +43,8 @@ onAuthStateChanged(auth, async user => {
   } else {
     if (cloudUnsubscribe) cloudUnsubscribe();
     if (sheetAutoSyncTimer) clearInterval(sheetAutoSyncTimer);
-    sheetAutoSyncTimer=null; sheetAutoSyncBusy=false;
+    if (sheetOtherSyncTimer) clearInterval(sheetOtherSyncTimer);
+    sheetAutoSyncTimer=null; sheetOtherSyncTimer=null; sheetInwardSyncBusy=false; sheetOtherSyncBusy=false;
     cloudUnsubscribe = null; cloudUser = null; cloudReady = false;
     authScreen.hidden = false;
     document.querySelector(".app-shell")?.classList.remove("authenticated");
@@ -410,8 +411,9 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
   }, error => console.error("Firestore live sync error:", error));
-  // Keep the first screen responsive; reconcile Google Sheets in the background.
-  reconcileReturnMaterialsWithSheet().catch(error=>console.warn("Initial Google Sheet sync will retry automatically:",error));
+  // Daily Inward is reconciled independently so other registers cannot delay it.
+  reconcileReturnMaterialsWithSheet(true).catch(error=>console.warn("Initial other-register Sheet sync will retry automatically:",error));
+  runPriorityInwardSync();
   startSheetAutoSync();
   console.info("QC Portal Firestore + all connected Google Sheet tabs sync ready for", user.uid);
 }
