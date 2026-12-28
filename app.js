@@ -266,7 +266,10 @@ async function reconcileSheetRowsWithPortal(bucket,result){
   }else{
    const record={...(cloud||{}),...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||cloudTime||Date.now()).toISOString()};
    if(bucket==="inward"&&cloud){for(const key of ["Inward Date","Invoice Number","Source Type","Company","Material Name"]){if((record[key]===undefined||record[key]===null||record[key]==="")&&cloud[key])record[key]=cloud[key];}}
-   if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime))await setDoc(doc(userRecordsRef(),id),{bucket,record});
+   if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime||pendingRecords.has(id))){
+    try{await setDoc(doc(userRecordsRef(),id),{bucket,record});pendingRecords.delete(id);}
+    catch(error){pendingRecords.set(id,{bucket,record});console.error("Sheet record kept visible; Firestore save will retry:",bucket,id,error);}
+   }
    merged.push(record);
   }
  }
