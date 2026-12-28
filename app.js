@@ -785,6 +785,7 @@ function renderInwardItem(index,record=null){
  </div>`;
 }
 document.getElementById("entryDialog")?.addEventListener("keydown",event=>{
+ if(event.key==="Enter"&&event.target instanceof HTMLSelectElement){event.preventDefault();try{event.target.showPicker();}catch(_){event.target.focus();event.target.click();}return;}
  if(event.key==="Enter"&&event.target instanceof HTMLElement&&!event.target.matches("textarea,button,select,[type=submit]")){event.preventDefault();return;}
  if(event.key!=="ArrowDown"&&event.key!=="ArrowUp")return;
  const target=event.target;
@@ -974,7 +975,7 @@ async function saveInwardForm(form){
   const id=editingRecordId||uid("INW");
   const previous=editingRecordId?state.inward.find(x=>x.id===editingRecordId):null;
   const history=[...(previous?.inspectionHistory||[])];
-  const record={...(previous||{}),...common,...item,id,invoiceGroupId,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:history};
+  const record={...(previous||{}),...common,...item,id,invoiceGroupId,updatedAt:now,createdAt:previous?.createdAt||now,inspectionHistory:history,"Record Type":"INWARD","Date":common["Inward Date"]||"","Invoice / MTR Number":common["Invoice Number"]||""};
   const stage=String(item["Inspection Stage"]||"").trim();
   if(stage){
    const mode=item["QC Quantity Update Type"]||"Cumulative Total (includes previous inspections)";
