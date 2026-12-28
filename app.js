@@ -231,6 +231,44 @@ async function confirmSheetBucketInitialized(bucket){
  throw new Error("Google Sheet initialization confirm nahi hua: "+bucket+". Is bucket ka sync safe mode mein rok diya gaya.");
 }
 const sheetMissingConfirmations = new Map();
+
+function legacyInvoiceGroupId(record){
+ const company=String(record["Company"]||record["Company / Make"]||record["Vendor Name"]||"").trim().toLowerCase();
+ const invoice=String(record["Invoice Number"]||record["Invoice / MTR Number"]||"").trim().toLowerCase();
+ const invoiceDate=inwardDateKey(record["Invoice Date"]||"");
+ const inwardDate=inwardDateKey(record["Inward Date"]||record["Date"]||"");
+ const key=invoice?["invoice",company,invoice,invoiceDate,inwardDate].join("|"):["record",String(record.id||"")].join("|");
+ let hash=2166136261;
+ for(let i=0;i<key.length;i++){hash^=key.charCodeAt(i);hash=Math.imul(hash,16777619);}
+ return "INV-"+(hash>>>0).toString(16).toUpperCase().padStart(8,"0");
+}
+function normalizeLegacyInwardRecord(source){
+ const record={...source};let changed=false;
+ if(!String(record.invoiceGroupId||"").trim()){record.invoiceGroupId=legacyInvoiceGroupId(record);changed=true;}
+ const history=Array.isArray(record.inspectionHistory)?record.inspectionHistory.slice():[];
+ if(!history.length){
+  const checked=Number(record["Checked Quantity"]||0),accepted=Number(record["Accepted Quantity"]||0);
+  const rejected=Number(record["Defective Quantity"]??record["Reject Qty"]??0),hold=Number(record["Hold Quantity"]||0);
+  const stage=String(record["Inspection Stage"]||"").trim();
+  const date=record["Inspection Date"]||record["QC Date"]||record["Inward Date"]||record["Date"]||"";
+  if(checked+accepted+rejected+hold>0&&date){
+   const actualChecked=checked||accepted+rejected+hold,cleanStage=!stage||stage==="Legacy"?"QC":stage;
+   const cumulative={checked:actualChecked,accepted,defect:rejected,hold};
+   history.push({id:"QC-LEGACY-"+String(record.id||"").replace(/[^a-zA-Z0-9_-]/g,"").slice(-48),"Inspection Date":normalizeDateValue(date),"Inspection Stage":cleanStage,"Quantity Update Type":"Legacy imported totals","Entered Checked Quantity":actualChecked,"Entered Accepted Quantity":accepted,"Entered Defective Quantity":rejected,"Entered Hold Quantity":hold,"Checked Quantity":actualChecked,"Accepted Quantity":accepted,"Defective Quantity":rejected,"Hold Quantity":hold,"Cumulative Totals":cumulative});
+   changed=true;
+  }
+ }
+ if(history.length&&record.inspectionHistory!==history){record.inspectionHistory=history;changed=true;}
+ return {record,changed};
+}
+function refreshVisibleRegistersForBuckets(buckets){
+ const pages={inward:["inward"],movements:["movement"],kitting:["kitting"],elTests:["elTest"],warehouseDamage:["damageMaterials"],vendorDamage:["damageMaterials"],returnMaterials:["returnMaterials"],structureReturns:["returnMaterials"]};
+ if(!buckets.some(bucket=>(pages[bucket]||[]).includes(currentPage)))return;
+ const wraps=[...document.querySelectorAll("#pageContent .table-wrap")].map(el=>({left:el.scrollLeft,top:el.scrollTop}));
+ refreshCurrentFilteredResults();
+ [...document.querySelectorAll("#pageContent .table-wrap")].forEach((el,index)=>{const saved=wraps[index];if(saved){el.scrollLeft=saved.left;el.scrollTop=saved.top;}});
+}
+
 async function reconcileSheetRowsWithPortal(bucket,result){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
  if(!result?.success||!Array.isArray(result.records))throw new Error(result?.error||"Google Sheet read failed; reconciliation cancelled.");
@@ -302,10 +340,23 @@ async function reconcileSheetRowsWithPortal(bucket,result){
   }
  }
  if(!initialized)await confirmSheetBucketInitialized(bucket);
+ const metadataWrites=[];
+ if(bucket==="inward"){
+  for(let i=0;i<merged.length;i++){
+   const normalized=normalizeLegacyInwardRecord(merged[i]);
+   if(!normalized.changed)continue;
+   merged[i]=normalized.record;
+   if(cloudUser&&cloudReady)metadataWrites.push(setDoc(doc(userRecordsRef(),normalized.record.id),{bucket,record:normalized.record}).catch(error=>{
+    pendingRecords.set(normalized.record.id,{bucket,record:normalized.record});
+    console.warn("Legacy inward metadata kept locally; cloud retry queued:",normalized.record.id,error);
+   }));
+  }
+ }
+ if(metadataWrites.length)await Promise.all(metadataWrites);
  const changed=JSON.stringify(state[bucket]||[])!==JSON.stringify(merged);
  state[bucket]=merged;
  localStorage.setItem(storeKey,JSON.stringify(state));
- if(changed&&document.querySelector(".app-shell")?.classList.contains("authenticated"))render();
+ if(changed&&document.querySelector(".app-shell")?.classList.contains("authenticated"))refreshVisibleRegistersForBuckets([bucket]);
  console.info("Two-way Google Sheet sync completed:",bucket,merged.length,"initial migration uploads:",cloudOnly.length);
  return merged.length;
 }
@@ -410,9 +461,10 @@ async function initializeCloud(user){
     const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].filter(item=>!(state.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
     for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+    const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
-    if (document.querySelector(".app-shell")?.classList.contains("authenticated")) render();
+    if(document.querySelector(".app-shell")?.classList.contains("authenticated")&&changedBuckets.length)refreshVisibleRegistersForBuckets(changedBuckets);
   }, error => console.error("Firestore live sync error:", error));
   // Daily Inward is reconciled independently so other registers cannot delay it.
   reconcileReturnMaterialsWithSheet(true).catch(error=>console.warn("Initial other-register Sheet sync will retry automatically:",error));
