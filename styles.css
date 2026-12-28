@@ -459,3 +459,29 @@ button,.nav-link,.module-card{touch-action:manipulation}
  .app-shell .module-card{padding:9px}
  .app-shell .stats{gap:5px}
 }
+
+
+/* QC Inward register: keep the wide table inside its own horizontal scroll area. */
+#registerTable .inward-table-wrap{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow-x:auto!important;
+  overflow-y:hidden;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  touch-action:pan-x pan-y;
+  scrollbar-width:thin;
+  scrollbar-gutter:stable;
+}
+#registerTable .inward-table-wrap table{
+  width:max-content!important;
+  min-width:100%;
+  table-layout:auto;
+}
+#registerTable .inward-table-wrap th,
+#registerTable .inward-table-wrap td{white-space:nowrap;}
+#registerTable .inward-table-wrap::-webkit-scrollbar{height:10px;}
+#registerTable .inward-table-wrap::-webkit-scrollbar-thumb{background:#9aabb8;border-radius:8px;}
+#registerTable .inward-table-wrap::-webkit-scrollbar-track{background:#edf2f5;border-radius:8px;}
