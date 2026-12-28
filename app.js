@@ -277,13 +277,9 @@ async function reconcileSheetRowsWithPortal(bucket,result){
    merged.push(cloud);
    cloudOnly.push(id);
   }else{
-   const missingKey=bucket+":"+id;
-   const updatedAt=Date.parse(cloud.updatedAt||cloud.createdAt||cloud["Last Updated"]||"")||0;
-   const ageMs=updatedAt?Date.now()-updatedAt:0;
-   const confirmations=(sheetMissingConfirmations.get(missingKey)||0)+1;
-   sheetMissingConfirmations.set(missingKey,confirmations);
-   // A single delayed/partial Sheet read must never delete a newly saved portal record.
-   if(pendingRecords.has(id)||!updatedAt||ageMs<10*60*1000||confirmations<3){merged.push(cloud);continue;}
+   // This branch is reached only after a successful, initialized Sheet read.
+   // A missing row means it was deleted in Google Sheets; reflect that deletion in the Portal.
+   if(pendingRecords.has(id)){merged.push(cloud);continue;}
    const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
    state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>!(item.bucket===bucket&&String(item.originalId||item.record?.id||"")===id))].slice(0,20);
    localStorage.setItem(storeKey,JSON.stringify(state));
@@ -447,6 +443,7 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
  const results=await Promise.allSettled(tasks);
  const cloudResult=results[0];
  const sheetResult=sheetBucket?results[1]:null;
+ if(cloudResult?.status==="fulfilled"&&(!sheetBucket||sheetResult?.status==="fulfilled"))saved.forEach(record=>pendingRecords.delete(record.id));
  if(cloudResult?.status==="rejected"){
   console.error("Record cloud save failed:",cloudResult.reason);
   showToast("Cloud Sync Failed","Record local register mein hai. Firebase sync verify nahi hua.","warning");
@@ -1282,11 +1279,7 @@ $("#entryForm").addEventListener("submit",saveForm);
 $("#entryDialog").querySelectorAll('[value="cancel"]').forEach(button=>button.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;}));
 $("#entryDialog").querySelector(".dialog-head .icon-btn")?.addEventListener("click",e=>{e.preventDefault();$("#entryDialog").close();editingRecordId=null;});
 $("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
-// Fast automatic two-way Sheet sync. Avoid overlapping runs; sheet changes appear within about 10 seconds while the portal is open.
- window.setInterval(()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();},10000);
- const syncOnReturn=()=>{if(cloudUser&&cloudReady&&!document.hidden)reconcileReturnMaterialsWithSheet();};
- window.addEventListener("focus",syncOnReturn);
- document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncOnReturn();});
+// Sheet polling and visibility refresh are managed by startSheetAutoSync() above.
  $("#today").textContent=formatDateDisplay(todayISO());
 let deferredInstallPrompt=null;
 window.addEventListener("beforeinstallprompt",event=>{
