@@ -311,41 +311,54 @@ async function reconcileSheetBucketWithPortal(bucket){
  if(!response.ok)throw new Error("Google Sheet read failed: "+response.status);
  return reconcileSheetRowsWithPortal(bucket,await response.json());
 }
-async function reconcileReturnMaterialsWithSheet(){
- if(sheetSyncInFlight)return sheetSyncInFlight;
- sheetSyncInFlight=(async()=>{
-  const response=await fetch(SHEET_SYNC_URL+"?action=listAll&t="+Date.now(),{method:"GET",cache:"no-store"});
-  if(!response.ok)throw new Error("Google Sheets refresh failed: "+response.status);
-  const result=await response.json();
-  if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
-  const pairs=[];
-  for(const bucket of SHEET_TWO_WAY_BUCKETS){
-   if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);pairs.push([bucket,null]);continue;}
-   const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
-   try{pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);}
-   catch(error){console.warn("Google Sheet bucket sync failed:",bucket,error);pairs.push([bucket,null]);}
-  }
-  return Object.fromEntries(pairs);
- })();
- try{return await sheetSyncInFlight;}
- finally{sheetSyncInFlight=null;}
+async function reconcileReturnMaterialsWithSheet(skipInward=false){
+  if(sheetSyncInFlight)return sheetSyncInFlight;
+  sheetSyncInFlight=(async()=>{
+   const response=await fetch(SHEET_SYNC_URL+"?action=listAll&t="+Date.now(),{method:"GET",cache:"no-store"});
+   if(!response.ok)throw new Error("Google Sheets refresh failed: "+response.status);
+   const result=await response.json();
+   if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
+   const pairs=[];
+   for(const bucket of SHEET_TWO_WAY_BUCKETS){
+    if(skipInward&&bucket==="inward")continue;
+    if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);pairs.push([bucket,null]);continue;}
+    const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
+    try{pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);}
+    catch(error){console.warn("Google Sheet bucket sync failed:",bucket,error);pairs.push([bucket,null]);}
+   }
+   return Object.fromEntries(pairs);
+  })();
+  try{return await sheetSyncInFlight;}
+  finally{sheetSyncInFlight=null;}
 }
 let sheetAutoSyncTimer=null;
-let sheetAutoSyncBusy=false;
+let sheetOtherSyncTimer=null;
+let sheetInwardSyncBusy=false;
+let sheetOtherSyncBusy=false;
+async function runPriorityInwardSync(){
+ if(!cloudUser||!cloudReady||document.hidden||sheetInwardSyncBusy)return;
+ sheetInwardSyncBusy=true;
+ try{await reconcileSheetBucketWithPortal("inward");}
+ catch(error){console.warn("Priority Daily Inward sync failed:",error);}
+ finally{sheetInwardSyncBusy=false;}
+}
+async function runOtherBucketsSync(){
+ if(!cloudUser||!cloudReady||document.hidden||sheetOtherSyncBusy)return;
+ sheetOtherSyncBusy=true;
+ try{await reconcileReturnMaterialsWithSheet(true);}
+ catch(error){console.warn("Automatic other-register sync failed:",error);}
+ finally{sheetOtherSyncBusy=false;}
+}
 function startSheetAutoSync(){
  if(sheetAutoSyncTimer)clearInterval(sheetAutoSyncTimer);
- sheetAutoSyncTimer=setInterval(async()=>{
-  if(!cloudUser||!cloudReady||document.hidden||sheetAutoSyncBusy)return;
-  sheetAutoSyncBusy=true;
-  try{await reconcileReturnMaterialsWithSheet();}
-  catch(error){console.warn("Automatic Google Sheet sync failed:",error);}
-  finally{sheetAutoSyncBusy=false;}
- },10000);
+ if(sheetOtherSyncTimer)clearInterval(sheetOtherSyncTimer);
+ sheetAutoSyncTimer=setInterval(runPriorityInwardSync,5000);
+ sheetOtherSyncTimer=setInterval(runOtherBucketsSync,30000);
 }
 document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&cloudUser&&cloudReady&&!sheetAutoSyncBusy){
-  sheetAutoSyncBusy=true;
-  reconcileReturnMaterialsWithSheet().catch(error=>console.warn("Resume Google Sheet sync failed:",error)).finally(()=>{sheetAutoSyncBusy=false;});
+ if(!document.hidden&&cloudUser&&cloudReady){
+  runPriorityInwardSync();
+  runOtherBucketsSync();
  }
 });
 function userRecordsRef(){ return collection(db, "users", cloudUser.uid, "records"); }
