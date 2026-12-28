@@ -229,6 +229,7 @@ async function confirmSheetBucketInitialized(bucket){
  }
  throw new Error("Google Sheet initialization confirm nahi hua: "+bucket+". Is bucket ka sync safe mode mein rok diya gaya.");
 }
+const sheetMissingConfirmations = new Map();
 async function reconcileSheetRowsWithPortal(bucket,result){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
  if(!result?.success||!Array.isArray(result.records))throw new Error(result?.error||"Google Sheet read failed; reconciliation cancelled.");
@@ -240,7 +241,7 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  const deletedIds=new Set(deletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
  const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
- const normalizedSheetRows=bucket==="movements"?sheetRows.map(row=>({...row,"Movement Date":row["Date"]||"","Quantity":row["Quantity"]??"","Dispatch Quantity":row["Quantity"]??"","Dispatch Status":row["Dispatch Status"]||"","Movement Type":row["Shipment Type"]||"","Movement Record ID":row["Movement Record ID"]||row.id})):bucket==="warehouseDamage"||bucket==="vendorDamage"?sheetRows.map(row=>({...row,"Damage Record ID":row["Damage Record ID"]||row.id,"Damage ID":row["Damage ID"]||row.id})):bucket==="returnMaterials"?sheetRows.map(row=>{
+ const normalizedSheetRows=bucket==="inward"?sheetRows.map(row=>({...row,"Inward Date":row["Inward Date"]||row["Date"]||"","Invoice Number":row["Invoice Number"]||row["Invoice / MTR Number"]||"","Source Type":row["Source Type"]||"Vendor","id":row["Record ID"]||row.id})):bucket==="movements"?sheetRows.map(row=>({...row,"Movement Date":row["Date"]||"","Quantity":row["Quantity"]??"","Dispatch Quantity":row["Quantity"]??"","Dispatch Status":row["Dispatch Status"]||"","Movement Type":row["Shipment Type"]||"","Movement Record ID":row["Movement Record ID"]||row.id})):bucket==="warehouseDamage"||bucket==="vendorDamage"?sheetRows.map(row=>({...row,"Damage Record ID":row["Damage Record ID"]||row.id,"Damage ID":row["Damage ID"]||row.id})):bucket==="returnMaterials"?sheetRows.map(row=>{
   if(cloudById.has(getId(row)))return row;
   const code=String(row["Return Code"]||"").trim();
   const serial=String(row["Original Serial Number"]||"").trim().toLowerCase();
@@ -263,18 +264,26 @@ async function reconcileSheetRowsWithPortal(bucket,result){
    merged.push(cloud);
   }else{
    const record={...(cloud||{}),...sheetRow,id,createdAt:cloud?.createdAt||new Date(sheetTime||Date.now()).toISOString(),updatedAt:new Date(sheetTime||cloudTime||Date.now()).toISOString()};
+   if(bucket==="inward"&&cloud){for(const key of ["Inward Date","Invoice Number","Source Type","Company","Material Name"]){if((record[key]===undefined||record[key]===null||record[key]==="")&&cloud[key])record[key]=cloud[key];}}
    if(cloudUser&&cloudReady&&(!cloud||sheetTime>cloudTime))await setDoc(doc(userRecordsRef(),id),{bucket,record});
    merged.push(record);
   }
  }
  const cloudOnly=[];
  for(const [id,cloud] of cloudById){
-  if(sheetById.has(id))continue;
+  if(sheetById.has(id)){sheetMissingConfirmations.delete(bucket+":"+id);continue;}
   if(!initialized){
    await syncSheetRecord(cloud,bucket,"upsert",true);
    merged.push(cloud);
    cloudOnly.push(id);
   }else{
+   const missingKey=bucket+":"+id;
+   const updatedAt=Date.parse(cloud.updatedAt||cloud.createdAt||cloud["Last Updated"]||"")||0;
+   const ageMs=updatedAt?Date.now()-updatedAt:0;
+   const confirmations=(sheetMissingConfirmations.get(missingKey)||0)+1;
+   sheetMissingConfirmations.set(missingKey,confirmations);
+   // A single delayed/partial Sheet read must never delete a newly saved portal record.
+   if(pendingRecords.has(id)||!updatedAt||ageMs<10*60*1000||confirmations<3){merged.push(cloud);continue;}
    const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
    state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>!(item.bucket===bucket&&String(item.originalId||item.record?.id||"")===id))].slice(0,20);
    localStorage.setItem(storeKey,JSON.stringify(state));
