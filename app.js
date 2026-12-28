@@ -245,7 +245,7 @@ function legacyInvoiceGroupId(record){
 function normalizeLegacyInwardRecord(source){
  const record={...source};let changed=false;
  if(!String(record.invoiceGroupId||"").trim()){record.invoiceGroupId=legacyInvoiceGroupId(record);changed=true;}
- const history=Array.isArray(record.inspectionHistory)?record.inspectionHistory.slice():[];
+ const history=Array.isArray(source.inspectionHistory)?source.inspectionHistory:[];
  if(!history.length){
   const checked=Number(record["Checked Quantity"]||0),accepted=Number(record["Accepted Quantity"]||0);
   const rejected=Number(record["Defective Quantity"]??record["Reject Qty"]??0),hold=Number(record["Hold Quantity"]||0);
@@ -258,7 +258,7 @@ function normalizeLegacyInwardRecord(source){
    changed=true;
   }
  }
- if(history.length&&record.inspectionHistory!==history){record.inspectionHistory=history;changed=true;}
+ if(history.length&&!Array.isArray(source.inspectionHistory)){record.inspectionHistory=history;changed=true;}
  return {record,changed};
 }
 function refreshVisibleRegistersForBuckets(buckets){
