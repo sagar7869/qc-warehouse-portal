@@ -558,7 +558,7 @@ function expiryLabel(days){
 function recentlyDeletedPanel(){
  const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
  const rows=items.map(item=>"<tr><td>"+escapeHTML(item.record?.["Material Name"]||item.record?.["Return Code"]||item.record?.["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>").join("");
- return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+'/20 saved</span></div><div class="muted" style="margin:-5px 0 12px">Deleted entries are retained until you restore them.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+' saved</span></div><div class="muted" style="margin:-5px 0 12px">Deleted entries are retained until you restore them.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
 function dashboard(){
  const t=totals();
