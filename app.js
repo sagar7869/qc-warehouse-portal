@@ -97,8 +97,39 @@ function inwardDateKey(value){
  if(check.getUTCFullYear()!==y||check.getUTCMonth()!==mo-1||check.getUTCDate()!==d)return "";
  return String(y).padStart(4,"0")+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0");
 }
-let state = JSON.parse(localStorage.getItem(storeKey) || '{"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[]}');
-state.warehouseDamage ||= []; state.vendorDamage ||= []; state.damageMaterialOptions ||= []; state.elTests ||= []; state.kitting ||= []; state.deletedRecords ||= []; state.restoredDeletedIds ||= [];
+const EMPTY_PORTAL_STATE = {"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[],"elTests":[],"kitting":[],"deletedRecords":[],"restoredDeletedIds":[]};
+let stateLoadError = null;
+function loadPortalState(){
+  let raw = null;
+  try { raw = localStorage.getItem(storeKey); } catch(error) { stateLoadError = error; return JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE)); }
+  if(!raw) return JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE));
+  try {
+    const parsed = JSON.parse(raw);
+    if(!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Saved portal data is not an object.");
+    for(const key of Object.keys(EMPTY_PORTAL_STATE)) if(parsed[key] !== undefined && !Array.isArray(parsed[key])) throw new Error("Saved portal data has an invalid "+key+" register.");
+    return {...JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE)),...parsed};
+  } catch(error) {
+    stateLoadError = error;
+    try { if(!localStorage.getItem(storeKey+".corruptBackup")) localStorage.setItem(storeKey+".corruptBackup",raw); } catch(backupError) { console.error("Could not create local data recovery copy:",backupError); }
+    console.error("Saved portal data could not be parsed. Original data was preserved in the recovery backup key.",error);
+    return JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE));
+  }
+}
+let state = loadPortalState();
+function recordTimestamp(record){
+  const value=Date.parse(record?.updatedAt||record?.["Last Updated"]||record?.createdAt||"");
+  return Number.isFinite(value)?value:0;
+}
+function mergeRecordsByNewest(cloudRecords,localRecords){
+  const map=new Map();
+  for(const record of cloudRecords||[]) if(record?.id) map.set(String(record.id),record);
+  for(const record of localRecords||[]){
+    if(!record?.id) continue;
+    const key=String(record.id),existing=map.get(key);
+    if(!existing||recordTimestamp(record)>=recordTimestamp(existing)) map.set(key,record);
+  }
+  return [...map.values()];
+}
 let cloudUser = null, cloudUnsubscribe = null, cloudReady = false;
 const pendingRecords = new Map();
 let sheetSyncInFlight = null;
@@ -109,6 +140,20 @@ const BASE_DAMAGE_MATERIAL_OPTIONS = ["Module","Column","Rafter","Purlin","LA Br
 function damageMaterialOptions(){const saved=(state.damageMaterialOptions||[]).find(r=>r.id==="damage-material-options")?.options||[];return [...new Set([...BASE_DAMAGE_MATERIAL_OPTIONS,...saved].map(v=>String(v||"").trim()).filter(Boolean))];}
 function saveDamageMaterialOption(value){const name=String(value||"").trim();if(!name)return;const options=damageMaterialOptions();if(!options.some(v=>v.toLowerCase()===name.toLowerCase()))options.push(name);state.damageMaterialOptions=[{id:"damage-material-options",options,updatedAt:new Date().toISOString()}];ensureMasterDatalists();}
 const SHEET_SYNC_URL = "https://script.google.com/macros/s/AKfycbxOXXFbKPfH_m6KBv42JnXwUZulJLETijO4ko78JGhqVdyetzFYU7r5loOPZxC38NAD/exec";
+async function sheetApiGet(query){
+  const user=auth.currentUser;
+  if(!user) throw new Error("Google sign-in is required before reading Google Sheets.");
+  const token=await user.getIdToken();
+  const params=new URLSearchParams(query);
+  params.set("authToken",token);
+  return fetch(SHEET_SYNC_URL+"?"+params.toString(),{method:"GET",cache:"no-store"});
+}
+async function sheetApiPost(payload){
+  const user=auth.currentUser;
+  if(!user) throw new Error("Google sign-in is required before writing Google Sheets.");
+  const token=await user.getIdToken();
+  return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...payload,authToken:token})});
+}
 const COMPANY_NAME_FIELDS = new Set(["Company","Company / Make","Vendor Name","Material Replacement Company","Replacement Company"]);
 let companyNameOptions = [], itemNameOptions = [], warehouseNameOptions = [], kittingKitNameOptions = [];
 function isCompanyNameField(label){return COMPANY_NAME_FIELDS.has(String(label||"").trim());}
@@ -135,7 +180,7 @@ function refreshMasterFilterOptions(){
 }
 async function loadCompanyNameOptions(){
  try{
-  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=companyNames",{method:"GET",cache:"no-store"});
+  const response=await sheetApiGet({action:"list",bucket:"companyNames"});
   if(!response.ok)throw new Error("Master list read failed: "+response.status);
   const result=await response.json();
   if(!result.success||!Array.isArray(result.names)||!Array.isArray(result.itemNames)||!Array.isArray(result.warehouseNames))throw new Error("Master Apps Script ka latest version deploy nahi hai. Updated script ko existing deployment par New version ke saath deploy karein.");
@@ -148,7 +193,7 @@ async function loadCompanyNameOptions(){
 
 async function loadKittingKitNameOptions(){
  try{
-  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket=kittingNames&t="+Date.now(),{method:"GET",cache:"no-store"});
+  const response=await sheetApiGet({action:"list",bucket:"kittingNames",t:Date.now()});
   if(!response.ok)throw new Error("Kit Name master read failed: "+response.status);
   const result=await response.json();
   if(!result.success||!Array.isArray(result.names))throw new Error(result.error||"Kit Name master list unavailable.");
@@ -205,13 +250,13 @@ function sheetRecord(record,bucket="inward"){
 function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
  if(!record?.id)return Promise.resolve(false);
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
- return fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
+ return sheetApiPost(payload)
   .then(async()=>{
    if(!verify)return true;
    const expected=action!=="delete";
    for(let attempt=0;attempt<7;attempt++){
     if(attempt)await new Promise(resolve=>setTimeout(resolve,500));
-    const response=await fetch(SHEET_SYNC_URL+"?action=verify&bucket="+encodeURIComponent(bucket)+"&id="+encodeURIComponent(record.id)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+    const response=await sheetApiGet({action:"verify",bucket,id:record.id,t:Date.now()});
     if(!response.ok)continue;
     const result=await response.json();
     if(result.success&&result.verified===expected)return true;
@@ -220,10 +265,10 @@ function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
   }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,action,error);throw error;});
 }
 async function confirmSheetBucketInitialized(bucket){
- await fetch(SHEET_SYNC_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"initialize",bucket})});
+ await sheetApiPost({action:"initialize",bucket,clientMergeComplete:true});
  for(let attempt=0;attempt<8;attempt++){
   if(attempt)await new Promise(resolve=>setTimeout(resolve,500));
-  const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+  const response=await sheetApiGet({action:"list",bucket,t:Date.now()});
   if(!response.ok)continue;
   const result=await response.json();
   if(result.success&&result.initialized===true)return true;
@@ -279,7 +324,7 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  // Only an explicit user action may suppress a record. Old auto-generated/legacy
  // tombstones are treated as recoverable data, never as deletion instructions.
  const deletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket);
- const recoverable=deletedEntries.filter(item=>item.source!=="Portal"&&item.record);
+ const recoverable=deletedEntries.filter(item=>item.source!=="Portal"&&item.record&&!item.recoveredAt);
  for(const item of recoverable){
   const restoredId=String(item.originalId||item.record.id||"");
   if(restoredId&&!((state[bucket]||[]).some(record=>getId(record)===restoredId))){
@@ -288,8 +333,9 @@ async function reconcileSheetRowsWithPortal(bucket,result){
    if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),restoredId),{bucket,record:restored}).catch(error=>console.warn("Recoverable legacy record cloud restore pending:",restoredId,error));
    await syncSheetRecord(restored,bucket,"upsert",true).catch(error=>console.warn("Recoverable legacy record Sheet restore pending:",restoredId,error));
   }
-  state.deletedRecords=state.deletedRecords.filter(entry=>entry.id!==item.id);
-  if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),item.id)).catch(error=>console.warn("Legacy tombstone cleanup pending:",item.id,error));
+  item.recoveredAt=new Date().toISOString();
+  item.source="Recovered";
+  if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),item.id),{bucket:"deletedRecords",record:item}).catch(error=>console.warn("Recovered legacy tombstone metadata save pending:",item.id,error));
  }
  const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.source==="Portal");
  const deletedIds=new Set(activeDeletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
@@ -373,14 +419,14 @@ async function reconcileSheetRowsWithPortal(bucket,result){
 }
 async function reconcileSheetBucketWithPortal(bucket){
  if(!SHEET_TWO_WAY_BUCKETS.includes(bucket))throw new Error("Sheet sync bucket is not enabled: "+bucket);
- const response=await fetch(SHEET_SYNC_URL+"?action=list&bucket="+encodeURIComponent(bucket)+"&t="+Date.now(),{method:"GET",cache:"no-store"});
+ const response=await sheetApiGet({action:"list",bucket,t:Date.now()});
  if(!response.ok)throw new Error("Google Sheet read failed: "+response.status);
  return reconcileSheetRowsWithPortal(bucket,await response.json());
 }
 async function reconcileReturnMaterialsWithSheet(skipInward=false){
   if(sheetSyncInFlight)return sheetSyncInFlight;
   sheetSyncInFlight=(async()=>{
-   const response=await fetch(SHEET_SYNC_URL+"?action=listAll&t="+Date.now(),{method:"GET",cache:"no-store"});
+   const response=await sheetApiGet({action:"listAll",t:Date.now()});
    if(!response.ok)throw new Error("Google Sheets refresh failed: "+response.status);
    const result=await response.json();
    if(!result.success)throw new Error(result.error||"Google Sheets refresh failed.");
@@ -388,7 +434,8 @@ async function reconcileReturnMaterialsWithSheet(skipInward=false){
    for(const bucket of SHEET_TWO_WAY_BUCKETS){
     if(skipInward&&bucket==="inward")continue;
     if(result.errors?.[bucket]){console.warn("Google Sheet bucket skipped:",bucket,result.errors[bucket]);pairs.push([bucket,null]);continue;}
-    const bucketResult={success:true,records:result.records?.[bucket]||[],initialized:result.initialized?.[bucket]===true};
+    if(!result.records||!Array.isArray(result.records[bucket])){console.warn("Google Sheet bucket skipped because the response is incomplete:",bucket);pairs.push([bucket,null]);continue;}
+    const bucketResult={success:true,records:result.records[bucket],initialized:result.initialized?.[bucket]===true};
     try{pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);}
     catch(error){console.warn("Google Sheet bucket sync failed:",bucket,error);pairs.push([bucket,null]);}
    }
@@ -418,8 +465,8 @@ async function runOtherBucketsSync(){
 function startSheetAutoSync(){
  if(sheetAutoSyncTimer)clearInterval(sheetAutoSyncTimer);
  if(sheetOtherSyncTimer)clearInterval(sheetOtherSyncTimer);
- sheetAutoSyncTimer=setInterval(runPriorityInwardSync,5000);
- sheetOtherSyncTimer=setInterval(runOtherBucketsSync,30000);
+ sheetAutoSyncTimer=setInterval(runPriorityInwardSync,15000);
+ sheetOtherSyncTimer=setInterval(runOtherBucketsSync,60000);
 }
 document.addEventListener("visibilitychange",()=>{
  if(!document.hidden&&cloudUser&&cloudReady){
@@ -433,41 +480,43 @@ async function initializeCloud(user){
   if (cloudUnsubscribe) cloudUnsubscribe();
   const localState = state;
   const snapshot = await getDocs(userRecordsRef());
-  const merged = Object.fromEntries(cloudBuckets.map(bucket => [bucket, []]));
-  const cloudIds = new Set();
+  const cloudSnapshot = Object.fromEntries(cloudBuckets.map(bucket => [bucket, []]));
   snapshot.forEach(item => {
     const value = item.data();
-    if (cloudBuckets.includes(value.bucket) && value.record) {
-      merged[value.bucket].push(value.record);
-      cloudIds.add(item.id);
-    }
+    if (cloudBuckets.includes(value.bucket) && value.record) cloudSnapshot[value.bucket].push(value.record);
   });
+  const merged = Object.fromEntries(cloudBuckets.map(bucket => [bucket, []]));
   const uploads = [];
-  for (const bucket of cloudBuckets){
-    for (const record of (localState[bucket] || [])){
-      if (!cloudIds.has(record.id)){
-        merged[bucket].push(record);
-        uploads.push(setDoc(doc(userRecordsRef(), record.id), {bucket, record}));
-      }
+  for (const bucket of cloudBuckets) {
+    merged[bucket] = mergeRecordsByNewest(cloudSnapshot[bucket], localState[bucket] || []);
+    const cloudById = new Map((cloudSnapshot[bucket] || []).filter(r=>r?.id).map(r=>[String(r.id),r]));
+    for (const record of (localState[bucket] || [])) {
+      const cloudRecord = cloudById.get(String(record.id));
+      if (!cloudRecord || recordTimestamp(record) > recordTimestamp(cloudRecord)) uploads.push(setDoc(doc(userRecordsRef(), record.id), {bucket, record}));
     }
   }
-  await Promise.all(uploads);
   const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
   const allTombstones=[...tombstoneMap.values()];
-  // Historical auto-generated tombstones were created by the old unsafe Sheet-missing
-  // rule. Recover their full record payloads instead of hiding or deleting the data.
-  for(const item of allTombstones.filter(entry=>entry.source!=="Portal"&&entry.record&&entry.bucket&&cloudBuckets.includes(entry.bucket))){
-   const originalId=String(item.originalId||item.record.id||"");
-   if(originalId&&!merged[item.bucket].some(record=>String(record.id)===originalId)){
-    const restored={...item.record,id:originalId,updatedAt:new Date().toISOString()};
-    merged[item.bucket].unshift(restored);
-    uploads.push(setDoc(doc(userRecordsRef(),originalId),{bucket:item.bucket,record:restored}));
-   }
-   tombstoneMap.delete(item.id);
-   uploads.push(deleteDoc(doc(userRecordsRef(),item.id)));
+  // Old non-Portal tombstones may have been created by an unsafe missing-row rule.
+  // Recover their record payloads, retain the tombstone as an audit copy, and never
+  // delete either the active record or the tombstone automatically.
+  for(const item of allTombstones.filter(entry=>entry.source!=="Portal"&&!entry.recoveredAt&&entry.record&&entry.bucket&&cloudBuckets.includes(entry.bucket))){
+    const originalId=String(item.originalId||item.record.id||"");
+    if(originalId&&!merged[item.bucket].some(record=>String(record.id)===originalId)){
+      const restored={...item.record,id:originalId,updatedAt:item.record.updatedAt||item.deletedAt||new Date().toISOString()};
+      merged[item.bucket]=mergeRecordsByNewest(merged[item.bucket],[restored]);
+      uploads.push(setDoc(doc(userRecordsRef(),originalId),{bucket:item.bucket,record:restored}));
+    }
+    item.recoveredAt=new Date().toISOString();
+    item.source="Recovered";
+    uploads.push(setDoc(doc(userRecordsRef(),item.id),{bucket:"deletedRecords",record:item}));
   }
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
-  for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+  for(const bucket of cloudBuckets){
+    if(bucket==="deletedRecords")continue;
+    const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));
+    merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
+  }
   await Promise.all(uploads);
   state = merged;
   localStorage.setItem(storeKey, JSON.stringify(state));
@@ -478,23 +527,30 @@ async function initializeCloud(user){
       const value = item.data();
       if (cloudBuckets.includes(value.bucket) && value.record) latest[value.bucket].push(value.record);
     });
+    for(const bucket of cloudBuckets) if(bucket!=="deletedRecords") latest[bucket]=mergeRecordsByNewest(latest[bucket],state[bucket]||[]);
     for(const [id,item] of pendingRecords){
-     const list=latest[item.bucket]||(latest[item.bucket]=[]);
-     const index=list.findIndex(record=>record.id===id);
-     if(index>=0)list[index]=item.record;else list.unshift(item.record);
+      const list=latest[item.bucket]||(latest[item.bucket]=[]);
+      const index=list.findIndex(record=>record.id===id);
+      if(index>=0)list[index]=item.record;else list.unshift(item.record);
     }
     const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].filter(item=>!(state.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
-    for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+    for(const bucket of cloudBuckets){
+      if(bucket==="deletedRecords")continue;
+      const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));
+      latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
+    }
     const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
     if(document.querySelector(".app-shell")?.classList.contains("authenticated")&&changedBuckets.length)refreshVisibleRegistersForBuckets(changedBuckets);
   }, error => console.error("Firestore live sync error:", error));
-  // Daily Inward is reconciled independently so other registers cannot delay it.
+  if(stateLoadError) showToast("Local Data Recovery Copy Created","Saved local data could not be read. A recovery copy was preserved; do not clear browser data.", "warning");
   reconcileReturnMaterialsWithSheet(true).catch(error=>console.warn("Initial other-register Sheet sync will retry automatically:",error));
   runPriorityInwardSync();
   startSheetAutoSync();
+  await loadCompanyNameOptions();
+  await loadKittingKitNameOptions();
   console.info("QC Portal Firestore + all connected Google Sheet tabs sync ready for", user.uid);
 }
 let currentPage = "dashboard";
@@ -585,7 +641,7 @@ function expiryLabel(days){
  return `Expires in ${days} day(s)`;
 }
 function recentlyDeletedPanel(){
- const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
+ const items=(state.deletedRecords||[]).filter(item=>item.source==="Portal").slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
  const rows=items.map(item=>{
   const record=item.record||{};
   const inwardDate=item.bucket==="inward"?(record["Inward Date"]||record["Date"]||"—"):"—";
@@ -1396,7 +1452,7 @@ function updateCalculatedExpiry(field){
  const form=$("#entryForm"),mfg=form?.elements.namedItem(base),months=form?.elements.namedItem(life),exp=form?.elements.namedItem(expiry);
  if(!mfg||!months||!exp)return;
  const value=addMonthsToISODate(normalizeDateValue(mfg.value),months.value);
- if(value)exp.value=formatDateDisplay(value);
+ if(value)exp.value=exp.type==="date"?value:formatDateDisplay(value);
 }
 $("#entryForm").addEventListener("input",e=>updateCalculatedExpiry(e.target));
 $("#entryForm").addEventListener("change",e=>updateCalculatedExpiry(e.target));
@@ -1439,6 +1495,4 @@ $("#entryDialog").addEventListener("focusin",event=>{
  else if(field.name==="From Location"||field.name==="To Location")field.setAttribute("list","warehouseNameOptions");
  if(field.hasAttribute("list"))field.setAttribute("autocomplete","off");
 });
-loadCompanyNameOptions();
-loadKittingKitNameOptions();
 render();
