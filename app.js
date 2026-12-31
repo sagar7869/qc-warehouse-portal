@@ -438,7 +438,7 @@ async function initializeCloud(user){
   }
   await Promise.all(uploads);
   const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
-  merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+  merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
   for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
   state = merged;
   localStorage.setItem(storeKey, JSON.stringify(state));
@@ -455,7 +455,7 @@ async function initializeCloud(user){
      if(index>=0)list[index]=item.record;else list.unshift(item.record);
     }
     const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].filter(item=>!(state.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
-    latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+    latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
     for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
     const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
     state = latest;
@@ -556,9 +556,9 @@ function expiryLabel(days){
  return `Expires in ${days} day(s)`;
 }
 function recentlyDeletedPanel(){
- const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0)).slice(0,20);
+ const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
  const rows=items.map(item=>"<tr><td>"+escapeHTML(item.record?.["Material Name"]||item.record?.["Return Code"]||item.record?.["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>").join("");
- return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+'/20 saved</span></div><div class="muted" style="margin:-5px 0 12px">Last 20 deleted entries. Older entries are automatically cleared.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+'/20 saved</span></div><div class="muted" style="margin:-5px 0 12px">Deleted entries are retained until you restore them.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
 function dashboard(){
  const t=totals();
@@ -1244,9 +1244,9 @@ function exportCsv(selectedKind=null){
 async function moveSingleRecordToRecentlyDeleted(bucket,id){
  const record=(state[bucket]||[]).find(item=>item.id===id);if(!record)return;
  const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString()};
- state.deletedRecords=[entry,...(state.deletedRecords||[])];const pruned=state.deletedRecords.splice(20);state[bucket]=state[bucket].filter(item=>item.id!==id);
+ state.deletedRecords=[entry,...(state.deletedRecords||[])];state[bucket]=state[bucket].filter(item=>item.id!==id);
  log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));for(const oldEntry of pruned)tasks.push(deleteDoc(doc(userRecordsRef(),oldEntry.id)));}
+ const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}
  if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
  const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Delete saved in app","Cloud or Sheet cleanup needs attention.","warning");else showToast("Moved to Recently Deleted","You can restore this record from the home screen.");
 }
@@ -1262,15 +1262,15 @@ async function restoreDeletedRecord(deletedId){
 async function deleteSelectedRecords(){
  const selected=[...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>({bucket:el.dataset.selectRecord,id:el.dataset.id}));
  if(!selected.length){alert("Pehle kam se kam ek record select karein.");return;}
- if(!confirm(selected.length+" selected record(s) delete karke Recently Deleted mein rakhne hain? Last 20 entries restore ki ja sakengi."))return;
+ if(!confirm(selected.length+" selected record(s) delete karke Recently Deleted mein rakhne hain? Deleted entries can be restored anytime."))return;
  const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting…";}
- const now=new Date().toISOString(),removed=[],pruned=[];
+ const now=new Date().toISOString(),removed=[];
  for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;const entry={id:uid("DEL"),originalId:item.id,bucket:item.bucket,record,deletedAt:now};removed.push({item,record,entry});}
  if(!removed.length){if(button){button.disabled=false;button.textContent="Delete Selected";}return;}
- state.deletedRecords=[...removed.map(x=>x.entry),...(state.deletedRecords||[])].sort((a,b)=>Date.parse(b.deletedAt)-Date.parse(a.deletedAt));if(state.deletedRecords.length>20)pruned.push(...state.deletedRecords.splice(20));
+ state.deletedRecords=[...removed.map(x=>x.entry),...(state.deletedRecords||[])].sort((a,b)=>Date.parse(b.deletedAt)-Date.parse(a.deletedAt));
  for(const {item,record} of removed){state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
  localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){for(const {item,entry} of removed){tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}for(const entry of pruned)tasks.push(deleteDoc(doc(userRecordsRef(),entry.id)));}
+ const tasks=[];if(cloudUser&&cloudReady){for(const {item,entry} of removed){tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}}
  for(const {item,record} of removed){if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))tasks.push(syncSheetRecord(record,item.bucket,"delete"));}
  const results=await Promise.allSettled(tasks),failed=results.filter(result=>result.status==="rejected");if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
  if(failed.length){console.error("Bulk delete operations failed:",failed);showToast("Delete saved in app",removed.length+" record(s) hidden. Some cloud/Sheet cleanup requests need retry.","warning");}else showToast("Records moved to Recently Deleted",removed.length+" record(s) deleted. Restore them from the home screen.");
