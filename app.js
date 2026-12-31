@@ -1331,13 +1331,23 @@ function exportCsv(selectedKind=null){
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="QC_Master_Backup_"+todayISO()+".csv";a.click();URL.revokeObjectURL(a.href);
 }
 async function moveSingleRecordToRecentlyDeleted(bucket,id){
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Wait for Firebase sync before deleting. No record was changed.","warning");return;}
  const record=(state[bucket]||[]).find(item=>item.id===id);if(!record)return;
  const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString(),source:"Portal"};
- state.deletedRecords=[entry,...(state.deletedRecords||[])];state[bucket]=state[bucket].filter(item=>item.id!==id);
- log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}
- if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
- const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Delete saved in app","Cloud or Sheet cleanup needs attention.","warning");else showToast("Moved to Recently Deleted","You can restore this record from the home screen.");
+ // Save the full recovery copy to Firestore before attempting any active-record delete.
+ try{await setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry});}
+ catch(error){console.error("Delete cancelled because recovery copy could not be saved:",error);showToast("Delete not completed","Recovery copy could not be saved. The active record was kept unchanged.","warning");return;}
+ state.deletedRecords=[entry,...(state.deletedRecords||[])];
+ state[bucket]=state[bucket].filter(item=>item.id!==id);
+ log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");
+ localStorage.setItem(storeKey,JSON.stringify(state));render();
+ const tasks=[deleteDoc(doc(userRecordsRef(),id))];
+ if(SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
+ const results=await Promise.allSettled(tasks);
+ if(results.some(result=>result.status==="rejected")){
+  console.error("Delete follow-up failed; full recovery copy is retained:",results);
+  showToast("Moved to Recently Deleted","Recovery copy is saved. Cloud/Sheet cleanup needs retry; the original data is retained for restore.","warning");
+ }else showToast("Moved to Recently Deleted","Recovery copy was saved before the confirmed delete.");
 }
 async function clearRecentlyDeletedRecords(){
  const entries=[...(state.deletedRecords||[])];
@@ -1364,28 +1374,56 @@ async function clearRecentlyDeletedRecords(){
 }
 async function restoreDeletedRecord(deletedId){
  const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Wait for Firebase sync before restoring this record.","warning");return;}
  if((state[entry.bucket]||[]).some(record=>record.id===entry.originalId)){showToast("Already restored","This record is already in the register.","warning");return;}
- const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};state[entry.bucket]=[record,...(state[entry.bucket]||[])];state.deletedRecords=(state.deletedRecords||[]).filter(item=>item.id!==deletedId);state.restoredDeletedIds=[...(state.restoredDeletedIds||[]),deletedId].slice(-100);
- log("RESTORED",entry.bucket,record.id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){tasks.push(setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record}));tasks.push(deleteDoc(doc(userRecordsRef(),deletedId)));}
- if(entry.bucket==="inward"||entry.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))tasks.push(syncSheetRecord(record,entry.bucket,"upsert"));
- const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Restored in app","Cloud or Google Sheet sync needs attention.","warning");else showToast("Record Restored","Record wapas register aur connected sheet mein add ho gaya.");
+ const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};
+ const tasks=[setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record})];
+ if(SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))tasks.push(syncSheetRecord(record,entry.bucket,"upsert"));
+ const results=await Promise.allSettled(tasks);
+ if(results.some(result=>result.status==="rejected")){
+  console.error("Restore did not complete; Recently Deleted recovery copy retained:",results);
+  showToast("Restore needs retry","The recovery copy remains in Recently Deleted; cloud/Sheet restore was not fully verified.","warning");
+  return;
+ }
+ try{await deleteDoc(doc(userRecordsRef(),deletedId));}
+ catch(error){console.error("Restored record saved but tombstone cleanup failed:",error);showToast("Restore partially completed","Active copy is saved; recovery copy was retained for safety.","warning");return;}
+ state[entry.bucket]=[record,...(state[entry.bucket]||[])];
+ state.deletedRecords=(state.deletedRecords||[]).filter(item=>item.id!==deletedId);
+ state.restoredDeletedIds=[...(state.restoredDeletedIds||[]),deletedId].slice(-100);
+ log("RESTORED",entry.bucket,record.id,record["Material Name"]||record["Vendor Name"]||"Record");
+ localStorage.setItem(storeKey,JSON.stringify(state));render();
+ showToast("Record Restored","Cloud and connected Sheet copies were verified before clearing the recovery entry.");
 }
 async function deleteSelectedRecords(){
  const selected=[...$("#pageContent").querySelectorAll('input[data-select-record]:checked')].map(el=>({bucket:el.dataset.selectRecord,id:el.dataset.id}));
  if(!selected.length){alert("Pehle kam se kam ek record select karein.");return;}
  if(!confirm(selected.length+" selected record(s) delete karke Recently Deleted mein rakhne hain? Deleted entries can be restored anytime."))return;
- const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting…";}
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Wait for Firebase sync before deleting. No record was changed.","warning");return;}
+ const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Saving recovery copies…";}
  const now=new Date().toISOString(),removed=[];
  for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;const entry={id:uid("DEL"),originalId:item.id,bucket:item.bucket,record,deletedAt:now,source:"Portal"};removed.push({item,record,entry});}
  if(!removed.length){if(button){button.disabled=false;button.textContent="Delete Selected";}return;}
+ // Persist every full recovery copy first. If any copy fails, do not delete anything.
+ const backups=await Promise.allSettled(removed.map(({entry})=>setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry})));
+ if(backups.some(result=>result.status==="rejected")){
+  console.error("Bulk delete cancelled because not all recovery copies were saved:",backups);
+  if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
+  showToast("Delete not completed","At least one recovery copy could not be saved. All active records were kept unchanged.","warning");
+  return;
+ }
  state.deletedRecords=[...removed.map(x=>x.entry),...(state.deletedRecords||[])].sort((a,b)=>Date.parse(b.deletedAt)-Date.parse(a.deletedAt));
  for(const {item,record} of removed){state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
  localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[];if(cloudUser&&cloudReady){for(const {item,entry} of removed){tasks.push(deleteDoc(doc(userRecordsRef(),item.id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}}
- for(const {item,record} of removed){if(item.bucket==="inward"||item.bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(item.bucket))tasks.push(syncSheetRecord(record,item.bucket,"delete"));}
- const results=await Promise.allSettled(tasks),failed=results.filter(result=>result.status==="rejected");if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
- if(failed.length){console.error("Bulk delete operations failed:",failed);showToast("Delete saved in app",removed.length+" record(s) hidden. Some cloud/Sheet cleanup requests need retry.","warning");}else showToast("Records moved to Recently Deleted",removed.length+" record(s) deleted. Restore them from the home screen.");
+ if(button?.isConnected){button.disabled=true;button.textContent="Finishing delete…";}
+ const cleanup=[];
+ for(const {item,record} of removed){
+  cleanup.push(deleteDoc(doc(userRecordsRef(),item.id)));
+  if(SHEET_TWO_WAY_BUCKETS.includes(item.bucket))cleanup.push(syncSheetRecord(record,item.bucket,"delete"));
+ }
+ const results=await Promise.allSettled(cleanup),failed=results.filter(result=>result.status==="rejected");
+ if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
+ if(failed.length){console.error("Bulk delete cleanup failed; recovery copies remain:",failed);showToast("Moved to Recently Deleted","Recovery copies are saved. Some Cloud/Sheet cleanup needs retry; records can be restored.","warning");}
+ else showToast("Records moved to Recently Deleted",removed.length+" record(s) have saved recovery copies.");
 }
 document.addEventListener("change",e=>{
  if(e.target.matches("[data-select-all]")){const table=e.target.closest(".table-wrap");table?.querySelectorAll('input[data-select-record]').forEach(cb=>cb.checked=e.target.checked);}
