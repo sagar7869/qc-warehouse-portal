@@ -314,29 +314,25 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  const cloudOnly=[];
  for(const [id,cloud] of cloudById){
   if(sheetById.has(id)){sheetMissingConfirmations.delete(bucket+":"+id);continue;}
-  if(!initialized){
-   await syncSheetRecord(cloud,bucket,"upsert",true);
-   merged.push(cloud);
-   cloudOnly.push(id);
-  }else{
-   // This branch is reached only after a successful, initialized Sheet read.
-   // A missing row means it was deleted in Google Sheets; reflect that deletion in the Portal.
+  // A row missing from one Google Sheets response is NOT proof of user deletion.
+  // Sheets can return partial/incomplete results during concurrent writes or transient sync issues.
+  // Preserve the authoritative portal record and repair the missing Sheet row instead of
+  // moving it to Recently Deleted or deleting its Firestore document.
+  try{
    if(pendingRecords.has(id)){
     const pending=pendingRecords.get(id);
-    try{
-     await setDoc(doc(userRecordsRef(),id),{bucket,record:pending.record});
-     await syncSheetRecord(pending.record,bucket,"upsert",true);
-     pendingRecords.delete(id);
-    }catch(error){console.warn("Pending Sheet/Cloud save retry:",bucket,id,error);}
-    merged.push(pending.record||cloud);continue;
+    if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),id),{bucket,record:pending.record});
+    await syncSheetRecord(pending.record,bucket,"upsert",true);
+    pendingRecords.delete(id);
+    merged.push(pending.record);
+   }else{
+    await syncSheetRecord(cloud,bucket,"upsert",true);
+    merged.push(cloud);
    }
-   const entry={id:uid("DEL"),originalId:id,bucket,record:cloud,deletedAt:new Date().toISOString(),source:"Google Sheet"};
-   state.deletedRecords=[entry,...(state.deletedRecords||[]).filter(item=>!(item.bucket===bucket&&String(item.originalId||item.record?.id||"")===id))].slice(0,20);
-   localStorage.setItem(storeKey,JSON.stringify(state));
-   if(cloudUser&&cloudReady){
-    await setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry});
-    await deleteDoc(doc(userRecordsRef(),id));
-   }
+   cloudOnly.push(id);
+  }catch(error){
+   console.warn("Missing Sheet row preserved in Portal; repair will retry:",bucket,id,error);
+   merged.push(pendingRecords.get(id)?.record||cloud);
   }
  }
  if(!initialized)await confirmSheetBucketInitialized(bucket);
@@ -517,7 +513,11 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
  }else{
   tasks.push(Promise.reject(new Error("Firebase connection is not ready.")));
  }
- if(sheetBucket)tasks.push(Promise.all(saved.map(record=>syncSheetRecord(record,sheetBucket,"upsert",true))));
+ if(sheetBucket)tasks.push((async()=>{
+  // Apps Script/Sheets writes are serialized to avoid concurrent append/update races
+  // when one invoice contains multiple material rows.
+  for(const record of saved)await syncSheetRecord(record,sheetBucket,"upsert",true);
+ })());
  const results=await Promise.allSettled(tasks);
  const cloudResult=results[0];
  const sheetResult=sheetBucket?results[1]:null;
