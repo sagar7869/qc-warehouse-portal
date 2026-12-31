@@ -492,7 +492,7 @@ async function initializeCloud(user){
     const cloudById = new Map((cloudSnapshot[bucket] || []).filter(r=>r?.id).map(r=>[String(r.id),r]));
     for (const record of (localState[bucket] || [])) {
       const cloudRecord = cloudById.get(String(record.id));
-      if (!cloudRecord || recordTimestamp(record) > recordTimestamp(cloudRecord)) uploads.push(setDoc(doc(userRecordsRef(), record.id), {bucket, record}));
+      if (!cloudRecord || recordTimestamp(record) > recordTimestamp(cloudRecord) || (recordTimestamp(record) === recordTimestamp(cloudRecord) && JSON.stringify(record) !== JSON.stringify(cloudRecord))) uploads.push(setDoc(doc(userRecordsRef(), record.id), {bucket, record}));
     }
   }
   const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
@@ -645,7 +645,7 @@ function recentlyDeletedPanel(){
  const rows=items.map(item=>{
   const record=item.record||{};
   const inwardDate=item.bucket==="inward"?(record["Inward Date"]||record["Date"]||"—"):"—";
-  return "<tr><td>"+escapeHTML(record["Material Name"]||record["Return Code"]||record["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(inwardDate,true))+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\\"secondary small\\" data-restore-deleted=\\""+escapeHTML(item.id)+"\\">Restore</button></td></tr>";
+  return "<tr><td>"+escapeHTML(record["Material Name"]||record["Return Code"]||record["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(inwardDate,true))+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>";
  }).join("");
  return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Entries stay here until restored or cleared. Clearing this list permanently removes only the deleted-record copies; it does not delete active register rows.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Inward Date</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
