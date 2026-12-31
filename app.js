@@ -276,8 +276,23 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  const initialized=result.initialized===true;
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
+ // Only an explicit user action may suppress a record. Old auto-generated/legacy
+ // tombstones are treated as recoverable data, never as deletion instructions.
  const deletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket);
- const deletedIds=new Set(deletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
+ const recoverable=deletedEntries.filter(item=>item.source!=="Portal"&&item.record);
+ for(const item of recoverable){
+  const restoredId=String(item.originalId||item.record.id||"");
+  if(restoredId&&!((state[bucket]||[]).some(record=>getId(record)===restoredId))){
+   const restored={...item.record,id:restoredId,updatedAt:new Date().toISOString()};
+   state[bucket].unshift(restored);
+   if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),restoredId),{bucket,record:restored}).catch(error=>console.warn("Recoverable legacy record cloud restore pending:",restoredId,error));
+   await syncSheetRecord(restored,bucket,"upsert",true).catch(error=>console.warn("Recoverable legacy record Sheet restore pending:",restoredId,error));
+  }
+  state.deletedRecords=state.deletedRecords.filter(entry=>entry.id!==item.id);
+  if(cloudUser&&cloudReady)await deleteDoc(doc(userRecordsRef(),item.id)).catch(error=>console.warn("Legacy tombstone cleanup pending:",item.id,error));
+ }
+ const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.source==="Portal");
+ const deletedIds=new Set(activeDeletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
  const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
  const normalizedSheetRows=bucket==="inward"?sheetRows.map(row=>({...row,"Inward Date":row["Inward Date"]||row["Date"]||"","Invoice Number":row["Invoice Number"]||row["Invoice / MTR Number"]||"","Source Type":row["Source Type"]||"Vendor","id":row["Record ID"]||row.id})):bucket==="movements"?sheetRows.map(row=>({...row,"Movement Date":row["Date"]||"","Quantity":row["Quantity"]??"","Dispatch Quantity":row["Quantity"]??"","Dispatch Status":row["Dispatch Status"]||"","Movement Type":row["Shipment Type"]||"","Movement Record ID":row["Movement Record ID"]||row.id})):bucket==="warehouseDamage"||bucket==="vendorDamage"?sheetRows.map(row=>({...row,"Damage Record ID":row["Damage Record ID"]||row.id,"Damage ID":row["Damage ID"]||row.id})):bucket==="returnMaterials"?sheetRows.map(row=>{
@@ -1243,7 +1258,7 @@ function exportCsv(selectedKind=null){
 }
 async function moveSingleRecordToRecentlyDeleted(bucket,id){
  const record=(state[bucket]||[]).find(item=>item.id===id);if(!record)return;
- const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString()};
+ const entry={id:uid("DEL"),originalId:id,bucket,record,deletedAt:new Date().toISOString(),source:"Portal"};
  state.deletedRecords=[entry,...(state.deletedRecords||[])];state[bucket]=state[bucket].filter(item=>item.id!==id);
  log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");localStorage.setItem(storeKey,JSON.stringify(state));render();
  const tasks=[];if(cloudUser&&cloudReady){tasks.push(deleteDoc(doc(userRecordsRef(),id)));tasks.push(setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:entry}));}
@@ -1265,7 +1280,7 @@ async function deleteSelectedRecords(){
  if(!confirm(selected.length+" selected record(s) delete karke Recently Deleted mein rakhne hain? Deleted entries can be restored anytime."))return;
  const button=$("#pageContent [data-delete-selected]");if(button){button.disabled=true;button.textContent="Deleting…";}
  const now=new Date().toISOString(),removed=[];
- for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;const entry={id:uid("DEL"),originalId:item.id,bucket:item.bucket,record,deletedAt:now};removed.push({item,record,entry});}
+ for(const item of selected){const record=(state[item.bucket]||[]).find(x=>x.id===item.id);if(!record)continue;const entry={id:uid("DEL"),originalId:item.id,bucket:item.bucket,record,deletedAt:now,source:"Portal"};removed.push({item,record,entry});}
  if(!removed.length){if(button){button.disabled=false;button.textContent="Delete Selected";}return;}
  state.deletedRecords=[...removed.map(x=>x.entry),...(state.deletedRecords||[])].sort((a,b)=>Date.parse(b.deletedAt)-Date.parse(a.deletedAt));
  for(const {item,record} of removed){state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
