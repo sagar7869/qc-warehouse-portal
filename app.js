@@ -679,7 +679,7 @@ function recentlyDeletedPanel(){
   const restoreAction=record&&Object.keys(record).length?'<button class="secondary small" data-restore-deleted="'+escapeHTML(item.id)+'">Restore</button>':'<span class="muted">Permanently deleted</span>';
   const detailRows=Object.entries(record).map(([key,value])=>{
    const shown=value&&typeof value==="object"?JSON.stringify(value):String(value??"");
-   return '<tr><th>'+escapeHTML(key)+'</th><td>'+escapeHTML(shown).replace(/\\r?\\n/g,"<br>")+'</td></tr>';
+   return '<tr><th>'+escapeHTML(key)+'</th><td>'+escapeHTML(shown).replace(/\r?\n/g,"<br>")+'</td></tr>';
   }).join("");
   const fullLog=detailRows?'<details class="recent-delete-details"><summary>Full form log</summary><div class="table-wrap"><table><tbody>'+detailRows+'</tbody></table></div></details>':'<span class="muted">No saved form data</span>';
   return '<tr><td>'+escapeHTML(inward?record.id||item.originalId:material)+'</td><td>'+escapeHTML(groupId)+'</td><td>'+escapeHTML(formatDateDisplay(inwardDate,true))+'</td><td>'+escapeHTML(invoiceNumber)+'</td><td>'+escapeHTML(material)+'</td><td>'+escapeHTML(company)+'</td><td>'+escapeHTML(formatDateDisplay(lastUpdated,true))+'</td><td>'+escapeHTML(formatDateDisplay(item.deletedAt,true))+'</td><td>'+restoreAction+'</td></tr><tr class="recent-delete-detail-row"><td colspan="9">'+fullLog+'</td></tr>';
