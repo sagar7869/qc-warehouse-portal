@@ -287,6 +287,10 @@ async function confirmSheetBucketInitialized(bucket){
  throw new Error("Google Sheet initialization confirm nahi hua: "+bucket+". Is bucket ka sync safe mode mein rok diya gaya.");
 }
 const sheetMissingConfirmations = new Map();
+// User-confirmed last valid Sheet entry: never delete, suppress, or clear this record.
+function isProtectedBaselineRecord(bucket,id){
+ return bucket==="inward"&&String(id||"").trim()==="INW-MYB7JCUS-RXF6";
+}
 
 function legacyInvoiceGroupId(record){
  const company=String(record["Company"]||record["Company / Make"]||record["Vendor Name"]||"").trim().toLowerCase();
@@ -334,7 +338,7 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
  // Deleted/recovered tombstones suppress their original IDs. They are never
  // automatically restored; only the explicit Restore button can recreate them.
- const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.originalId);
+ const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.originalId&&!isProtectedBaselineRecord(bucket,item.originalId));
  const deletedIds=new Set(activeDeletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
  const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
@@ -498,7 +502,7 @@ async function initializeCloud(user){
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
   for(const bucket of cloudBuckets){
     if(bucket==="deletedRecords")continue;
-    const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId).map(item=>String(item.originalId)));
+    const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId&&!isProtectedBaselineRecord(bucket,item.originalId)).map(item=>String(item.originalId)));
     merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
   }
   await Promise.all(uploads);
@@ -521,7 +525,7 @@ async function initializeCloud(user){
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
     for(const bucket of cloudBuckets){
       if(bucket==="deletedRecords")continue;
-      const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId).map(item=>String(item.originalId)));
+      const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId&&!isProtectedBaselineRecord(bucket,item.originalId)).map(item=>String(item.originalId)));
       latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
     }
     const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
@@ -663,7 +667,7 @@ function expiryLabel(days){
  return `Expires in ${days} day(s)`;
 }
 function recentlyDeletedPanel(){
- const items=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
+ const items=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged&&!isProtectedBaselineRecord(item.bucket,item.originalId)).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
  const rows=items.map(item=>{
   const record=item.record||{};
   const inwardDate=item.bucket==="inward"?(record["Inward Date"]||record["Date"]||"—"):"—";
@@ -1373,7 +1377,7 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
  }else showToast("Moved to Recently Deleted","Recovery copy was saved before the confirmed delete.");
 }
 async function clearRecentlyDeletedRecords(){
- const entries=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged);
+ const entries=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged&&!isProtectedBaselineRecord(item.bucket,item.originalId));
  if(!entries.length)return;
  if(!cloudUser||!cloudReady){showToast("Cloud not ready","Sign in and wait for cloud sync before clearing. No record was changed.","warning");return;}
  if(!confirm(entries.length+" deleted/recovered record(s) permanently delete karne hain? Inke original rows Google Sheet aur Firebase se delete honge. Active records jinka deletion marker nahi hai, unhe touch nahi kiya jayega. Restore ke liye data available nahi rahega."))return;
