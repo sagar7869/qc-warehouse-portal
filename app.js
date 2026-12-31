@@ -1368,13 +1368,16 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
  state[bucket]=state[bucket].filter(item=>item.id!==id);
  log("DELETED",bucket,id,record["Material Name"]||record["Vendor Name"]||"Record");
  localStorage.setItem(storeKey,JSON.stringify(state));render();
- const tasks=[deleteDoc(doc(userRecordsRef(),id))];
- if(SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
- const results=await Promise.allSettled(tasks);
- if(results.some(result=>result.status==="rejected")){
-  console.error("Delete follow-up failed; full recovery copy is retained:",results);
-  showToast("Moved to Recently Deleted","Recovery copy is saved. Cloud/Sheet cleanup needs retry; the original data is retained for restore.","warning");
- }else showToast("Moved to Recently Deleted","Recovery copy was saved before the confirmed delete.");
+ try{
+  // Keep the complete recovery copy first. Only then remove the active database
+  // document and verify the matching Google Sheet row is gone.
+  await deleteDoc(doc(userRecordsRef(),id));
+  if(SHEET_TWO_WAY_BUCKETS.includes(bucket))await syncSheetRecord({id},bucket,"delete",true);
+  showToast("Moved to Recently Deleted","Original record removed from Firebase and Google Sheet. Full original data is saved for Restore.");
+ }catch(error){
+  console.error("Delete cleanup is incomplete; recovery copy remains safe:",error);
+  showToast("Delete needs retry","The recovery copy is محفوظ in Recently Deleted, but Firebase/Google Sheet cleanup was not fully verified: "+(error?.message||error),"warning");
+ }
 }
 async function clearRecentlyDeletedRecords(){
  const entries=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged&&!isProtectedBaselineRecord(item.bucket,item.originalId));
@@ -1410,13 +1413,15 @@ async function restoreDeletedRecord(deletedId){
  const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
  if(!cloudUser||!cloudReady){showToast("Cloud not ready","Wait for Firebase sync before restoring this record.","warning");return;}
  if((state[entry.bucket]||[]).some(record=>record.id===entry.originalId)){showToast("Already restored","This record is already in the register.","warning");return;}
- const record={...entry.record,id:entry.originalId,updatedAt:new Date().toISOString()};
- const tasks=[setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record})];
- if(SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))tasks.push(syncSheetRecord(record,entry.bucket,"upsert"));
- const results=await Promise.allSettled(tasks);
- if(results.some(result=>result.status==="rejected")){
-  console.error("Restore did not complete; Recently Deleted recovery copy retained:",results);
-  showToast("Restore needs retry","The recovery copy remains in Recently Deleted; cloud/Sheet restore was not fully verified.","warning");
+ // Restore the exact saved payload and original ID; do not generate a new ID
+ // or alter original fields such as Invoice Group ID / Last Updated.
+ const record={...entry.record,id:entry.originalId};
+ try{
+  await setDoc(doc(userRecordsRef(),record.id),{bucket:entry.bucket,record});
+  if(SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))await syncSheetRecord(record,entry.bucket,"upsert",true);
+ }catch(error){
+  console.error("Restore did not complete; Recently Deleted recovery copy retained:",error);
+  showToast("Restore needs retry","Original backup is still in Recently Deleted. Firebase/Google Sheet restore was not fully verified: "+(error?.message||error),"warning");
   return;
  }
  try{await deleteDoc(doc(userRecordsRef(),deletedId));}
@@ -1449,15 +1454,21 @@ async function deleteSelectedRecords(){
  for(const {item,record} of removed){state[item.bucket]=state[item.bucket].filter(x=>x.id!==item.id);log("DELETED",item.bucket,item.id,record["Material Name"]||record["Vendor Name"]||"Record");}
  localStorage.setItem(storeKey,JSON.stringify(state));render();
  if(button?.isConnected){button.disabled=true;button.textContent="Finishing delete…";}
- const cleanup=[];
- for(const {item,record} of removed){
-  cleanup.push(deleteDoc(doc(userRecordsRef(),item.id)));
-  if(SHEET_TWO_WAY_BUCKETS.includes(item.bucket))cleanup.push(syncSheetRecord(record,item.bucket,"delete"));
+ const failures=[];
+ for(const {item} of removed){
+  try{
+   await deleteDoc(doc(userRecordsRef(),item.id));
+   if(SHEET_TWO_WAY_BUCKETS.includes(item.bucket))await syncSheetRecord({id:item.id},item.bucket,"delete",true);
+  }catch(error){
+   failures.push({id:item.id,bucket:item.bucket,error});
+   console.error("Bulk delete cleanup failed; full recovery copy retained:",item.id,error);
+  }
  }
- const results=await Promise.allSettled(cleanup),failed=results.filter(result=>result.status==="rejected");
  if(button?.isConnected){button.disabled=false;button.textContent="Delete Selected";}
- if(failed.length){console.error("Bulk delete cleanup failed; recovery copies remain:",failed);showToast("Moved to Recently Deleted","Recovery copies are saved. Some Cloud/Sheet cleanup needs retry; records can be restored.","warning");}
- else showToast("Records moved to Recently Deleted",removed.length+" record(s) have saved recovery copies.");
+ if(failures.length){
+  const detail=failures.map(x=>x.id+": "+(x.error?.message||x.error)).join("; ");
+  showToast("Delete needs retry","Full recovery copies are safe in Recently Deleted. Firebase/Sheet cleanup failed for "+failures.length+" record(s): "+detail,"warning");
+ }else showToast("Records moved to Recently Deleted",removed.length+" record(s) removed from Firebase and their Google Sheet rows verified deleted. Original data is restorable.");
 }
 document.addEventListener("change",e=>{
  if(e.target.matches("[data-select-all]")){const table=e.target.closest(".table-wrap");table?.querySelectorAll('input[data-select-record]').forEach(cb=>cb.checked=e.target.checked);}
