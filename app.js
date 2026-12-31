@@ -586,8 +586,12 @@ function expiryLabel(days){
 }
 function recentlyDeletedPanel(){
  const items=(state.deletedRecords||[]).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
- const rows=items.map(item=>"<tr><td>"+escapeHTML(item.record?.["Material Name"]||item.record?.["Return Code"]||item.record?.["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>").join("");
- return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><span class="tag">'+items.length+' saved</span></div><div class="muted" style="margin:-5px 0 12px">Deleted entries are retained until you restore them.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+ const rows=items.map(item=>{
+  const record=item.record||{};
+  const inwardDate=item.bucket==="inward"?(record["Inward Date"]||record["Date"]||"—"):"—";
+  return "<tr><td>"+escapeHTML(record["Material Name"]||record["Return Code"]||record["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(inwardDate,true))+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\\"secondary small\\" data-restore-deleted=\\""+escapeHTML(item.id)+"\\">Restore</button></td></tr>";
+ }).join("");
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Entries stay here until restored or cleared. Clearing this list permanently removes only the deleted-record copies; it does not delete active register rows.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Inward Date</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
 function dashboard(){
  const t=totals();
@@ -1279,6 +1283,28 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
  if(bucket==="inward"||bucket==="movements"||SHEET_TWO_WAY_BUCKETS.includes(bucket))tasks.push(syncSheetRecord(record,bucket,"delete"));
  const results=await Promise.allSettled(tasks);if(results.some(result=>result.status==="rejected"))showToast("Delete saved in app","Cloud or Sheet cleanup needs attention.","warning");else showToast("Moved to Recently Deleted","You can restore this record from the home screen.");
 }
+async function clearRecentlyDeletedRecords(){
+ const entries=[...(state.deletedRecords||[])];
+ if(!entries.length)return;
+ if(!confirm("Recently Deleted ke "+entries.length+" record(s) permanently clear karne hain? Ye sirf deleted copies remove karega; active inward/register data ko touch nahi karega. Iske baad restore nahi kar paoge."))return;
+ const button=$("[data-clear-recently-deleted]");if(button){button.disabled=true;button.textContent="Clearing…";}
+ const cloudDeletes=[];
+ if(cloudUser&&cloudReady){
+  for(const entry of entries)cloudDeletes.push(deleteDoc(doc(userRecordsRef(),entry.id)));
+ }
+ const results=await Promise.allSettled(cloudDeletes);
+ const failed=results.filter(result=>result.status==="rejected");
+ if(failed.length){
+  console.error("Recently Deleted clear failed:",failed);
+  if(button?.isConnected){button.disabled=false;button.textContent="Clear list";}
+  showToast("Clear not completed","Cloud copies could not all be removed. Recently Deleted list was kept safe.","warning");
+  return;
+ }
+ state.deletedRecords=[];
+ localStorage.setItem(storeKey,JSON.stringify(state));
+ render();
+ showToast("Recently Deleted cleared",entries.length+" deleted-record copies permanently removed. Active records and Sheet rows were not changed.");
+}
 async function restoreDeletedRecord(deletedId){
  const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
  if((state[entry.bucket]||[]).some(record=>record.id===entry.originalId)){showToast("Already restored","This record is already in the register.","warning");return;}
@@ -1314,12 +1340,13 @@ document.addEventListener("change",e=>{
  }
 });
 document.addEventListener("click",e=>{
+ const clearDeleted=e.target.closest("[data-clear-recently-deleted]");if(clearDeleted){clearRecentlyDeletedRecords();return;}
  const restoreDeleted=e.target.closest("[data-restore-deleted]");if(restoreDeleted){restoreDeletedRecord(restoreDeleted.dataset.restoreDeleted);return;}
  const bulkDelete=e.target.closest("[data-delete-selected]");if(bulkDelete){deleteSelectedRecords();return;}
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
  const addStructure=e.target.closest("#addStructureGroup");if(addStructure){const list=$("#structureGroupList");list.insertAdjacentHTML("beforeend",renderStructureGroupCard(list.querySelectorAll(".structure-group-card").length,{}));return;}
  const removeStructure=e.target.closest("[data-remove-structure-group]");if(removeStructure){removeStructure.closest(".structure-group-card")?.remove();[...$("#structureGroupList").querySelectorAll(".structure-group-card")].forEach((card,i)=>{card.dataset.structureGroup=i;card.querySelector(".return-module-title b").textContent="Item Group "+(i+1);card.querySelectorAll("[name]").forEach(el=>el.name=el.name.replace(/ \d+$/," "+i));card.querySelector("[data-remove-structure-group]")?.setAttribute("data-remove-structure-group",i);});return;}
- const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));return;}
+ const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));const scroller=$("#dialogFields");if(scroller)scroller.scrollTo({top:0,behavior:"smooth"});return;}
  const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
 
  const damageTab=e.target.closest("[data-damage-tab]");if(damageTab){currentDamageTab=damageTab.dataset.damageTab;render();return;}
