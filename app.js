@@ -98,7 +98,7 @@ function inwardDateKey(value){
  return String(y).padStart(4,"0")+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0");
 }
 const EMPTY_PORTAL_STATE = {"inward":[],"inspections":[],"movements":[],"issues":[],"batches":[],"returnMaterials":[],"structureReturns":[],"otherMaterialReturns":[],"warehouseDamage":[],"vendorDamage":[],"damageMaterialOptions":[],"activity":[],"elTests":[],"kitting":[],"deletedRecords":[],"restoredDeletedIds":[]};
-let stateLoadError = null;
+let stateLoadError = null, stateBackupCreated = false, stateLoadWarningShown = false;
 function loadPortalState(){
   let raw = null;
   try { raw = localStorage.getItem(storeKey); } catch(error) { stateLoadError = error; return JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE)); }
@@ -110,8 +110,12 @@ function loadPortalState(){
     return {...JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE)),...parsed};
   } catch(error) {
     stateLoadError = error;
-    try { if(!localStorage.getItem(storeKey+".corruptBackup")) localStorage.setItem(storeKey+".corruptBackup",raw); } catch(backupError) { console.error("Could not create local data recovery copy:",backupError); }
-    console.error("Saved portal data could not be parsed. Original data was preserved in the recovery backup key.",error);
+    try {
+      const backupKey=storeKey+".corruptBackup";
+      if(!localStorage.getItem(backupKey)) localStorage.setItem(backupKey,raw);
+      stateBackupCreated=!!localStorage.getItem(backupKey);
+    } catch(backupError) { console.error("Could not create local data recovery copy:",backupError); }
+    console.error("Saved portal data could not be parsed. Original data was preserved in the recovery backup key when browser storage allowed it.",error);
     return JSON.parse(JSON.stringify(EMPTY_PORTAL_STATE));
   }
 }
@@ -549,7 +553,7 @@ async function initializeCloud(user){
     localStorage.setItem(storeKey, JSON.stringify(state));
     if(document.querySelector(".app-shell")?.classList.contains("authenticated")&&changedBuckets.length)refreshVisibleRegistersForBuckets(changedBuckets);
   }, error => console.error("Firestore live sync error:", error));
-  if(stateLoadError) showToast("Local Data Recovery Copy Created","Saved local data could not be read. A recovery copy was preserved; do not clear browser data.", "warning");
+  if(stateLoadError&&!stateLoadWarningShown){stateLoadWarningShown=true;showToast(stateBackupCreated?"Local Data Recovery Copy Created":"Local Data Needs Attention",stateBackupCreated?"Saved local data could not be read. A recovery copy was preserved; do not clear browser data.":"Saved local data could not be read and browser storage did not allow a backup. Do not clear browser data.", "warning");}
   reconcileReturnMaterialsWithSheet(true).catch(error=>console.warn("Initial other-register Sheet sync will retry automatically:",error));
   runPriorityInwardSync();
   startSheetAutoSync();
