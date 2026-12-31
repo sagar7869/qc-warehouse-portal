@@ -38,7 +38,8 @@ onAuthStateChanged(auth, async user => {
       render();
     } catch (error) {
       console.error("Firestore connection failed:", error);
-      alert("Google login successful, but Firestore connection failed: " + (error.message || error.code || "Unknown error")); render();
+      showPortalError("Workspace initialization failed",error,"Firebase sign-in completed but workspace loading failed");
+      alert("Google login successful, but workspace connection failed. Details app error panel mein dikh rahe hain: " + (error.message || error.code || "Unknown error")); render();
     }
   } else {
     if (cloudUnsubscribe) cloudUnsubscribe();
@@ -192,7 +193,7 @@ async function loadCompanyNameOptions(){
   companyNameOptions=unique(result.names);itemNameOptions=unique(result.itemNames);warehouseNameOptions=unique(result.warehouseNames);
   ensureMasterDatalists();refreshMasterFilterOptions();
   if(result.missingHeaders?.length)showToast("Master Sheet Headings Missing",result.missingHeaders.join(", ")+" heading check karein.","warning");
- }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded",error?.message||"Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
+ }catch(error){showPortalError("Master list load failed",error,"Company Name / Item Name / Warehouse Name dropdowns");if(typeof showToast==="function")showToast("Master List Not Loaded",error?.message||"Master list request failed.","warning");}
 }
 
 async function loadKittingKitNameOptions(){
@@ -205,7 +206,7 @@ async function loadKittingKitNameOptions(){
   let list=document.getElementById("kittingKitNameOptions");
   if(!list){list=document.createElement("datalist");list.id="kittingKitNameOptions";document.body.appendChild(list);}
   setDatalistOptions("kittingKitNameOptions",kittingKitNameOptions);
- }catch(error){console.warn("Kitting Kit Name options unavailable:",error);if(typeof showToast==="function")showToast("Kit Name List Not Loaded","Check company tabs and deploy updated Apps Script.","warning");}
+ }catch(error){showPortalError("Kitting master list load failed",error,"Kit Name dropdown");if(typeof showToast==="function")showToast("Kit Name List Not Loaded",error?.message||"Kit Name master request failed.","warning");}
 }
 
 function sheetRecord(record,bucket="inward"){
@@ -271,7 +272,7 @@ async function syncSheetRecord(record,bucket="inward",action="upsert",verify=tru
   }
  }
  const message=action==="delete"?"Delete sheet par verify nahi hua.":"Record sheet par verify nahi hua.";
- throw new Error(message+(lastError?" "+(lastError.message||String(lastError)):""));
+ throw new Error("Google Sheets "+action+" failed for bucket '"+bucket+"' (record "+record.id+"). "+message+(lastError?" Last verification error: "+(lastError.message||String(lastError)):"")+" POST uses no-cors, so its response is opaque; GET verification did not confirm the write.");
 }
 async function confirmSheetBucketInitialized(bucket){
  await sheetApiPost({action:"initialize",bucket,clientMergeComplete:true});
@@ -461,14 +462,14 @@ async function runPriorityInwardSync(){
  if(!cloudUser||!cloudReady||document.hidden||sheetInwardSyncBusy)return;
  sheetInwardSyncBusy=true;
  try{await reconcileSheetBucketWithPortal("inward");}
- catch(error){console.warn("Priority Daily Inward sync failed:",error);}
+ catch(error){showPortalError("Daily Inward sync failed",error,"Automatic Google Sheet ↔ Portal sync");}
  finally{sheetInwardSyncBusy=false;}
 }
 async function runOtherBucketsSync(){
  if(!cloudUser||!cloudReady||document.hidden||sheetOtherSyncBusy)return;
  sheetOtherSyncBusy=true;
  try{await reconcileReturnMaterialsWithSheet(true);}
- catch(error){console.warn("Automatic other-register sync failed:",error);}
+ catch(error){showPortalError("Other register sync failed",error,"Automatic Google Sheet ↔ Portal sync");}
  finally{sheetOtherSyncBusy=false;}
 }
 function startSheetAutoSync(){
@@ -582,6 +583,44 @@ function save(){
  // Persist locally; sync only the records changed by the current operation.
  localStorage.setItem(storeKey,JSON.stringify(state));
 }
+// Persistent on-page diagnostics: operational errors remain visible until dismissed.
+const portalErrorLog=[];
+function showPortalError(title,error,context=""){
+ const message=String(error?.message||error||"Unknown error");
+ const entry={id:Date.now()+"-"+Math.random().toString(36).slice(2,7),time:new Date().toLocaleString(),title:String(title||"Application error"),message,context:String(context||"")};
+ portalErrorLog.unshift(entry);
+ if(portalErrorLog.length>30)portalErrorLog.length=30;
+ renderPortalErrorPanel();
+ console.error("[QC Portal]",entry.title,entry.context,entry.message,error);
+}
+function renderPortalErrorPanel(){
+ let host=document.getElementById("portalErrorPanel");
+ if(!host){
+  host=document.createElement("section");host.id="portalErrorPanel";host.className="portal-error-panel";
+  host.setAttribute("role","region");host.setAttribute("aria-label","Application errors");
+  document.body.appendChild(host);
+ }
+ if(!portalErrorLog.length){host.hidden=true;host.innerHTML="";return;}
+ host.hidden=false;
+ host.innerHTML='<div class="portal-error-head"><b>⚠ App errors ('+portalErrorLog.length+')</b><div><button type="button" data-error-action="copy">Copy details</button><button type="button" data-error-action="clear">Clear</button><button type="button" data-error-action="hide" aria-label="Hide errors">−</button></div></div><div class="portal-error-list">'+portalErrorLog.map(item=>'<article class="portal-error-item"><b>'+escapeHTML(item.title)+'</b><time>'+escapeHTML(item.time)+'</time><p>'+escapeHTML(item.message)+'</p>'+(item.context?'<small>'+escapeHTML(item.context)+'</small>':'')+'</article>').join("")+'</div>';
+}
+document.addEventListener("click",event=>{
+ const action=event.target.closest("[data-error-action]")?.dataset.errorAction;
+ if(!action)return;
+ if(action==="copy")GenUICopyPortalErrors();
+ if(action==="clear"){portalErrorLog.length=0;renderPortalErrorPanel();}
+ if(action==="hide"){const panel=document.getElementById("portalErrorPanel");if(panel)panel.hidden=true;}
+});
+function GenUICopyPortalErrors(){
+ const details=portalErrorLog.map(item=>item.time+" | "+item.title+" | "+item.context+" | "+item.message).join("\n");
+ if(navigator.clipboard?.writeText)navigator.clipboard.writeText(details).then(()=>showToast("Copied","Error details copied."));
+ else showToast("Copy unavailable","Clipboard permission is not available.","warning");
+}
+window.addEventListener("error",event=>showPortalError("JavaScript error",event.message||"Script error",((event.filename||"")+" "+(event.lineno||"")).trim()));
+window.addEventListener("unhandledrejection",event=>showPortalError("Uncaught async error",event.reason));
+const portalErrorStyle=document.createElement("style");
+portalErrorStyle.textContent='#portalErrorPanel{position:fixed;z-index:99999;right:14px;bottom:14px;width:min(520px,calc(100vw - 28px));max-height:48vh;display:flex;flex-direction:column;background:#fff;border:1px solid #e3a2a2;border-radius:10px;box-shadow:0 8px 30px #102a4330;color:#263746;font:12px/1.4 system-ui,sans-serif}#portalErrorPanel[hidden]{display:none!important}.portal-error-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#fff3f2;border-bottom:1px solid #f0d1cf;border-radius:10px 10px 0 0}.portal-error-head b{color:#a22b27}.portal-error-head div{display:flex;gap:5px}.portal-error-head button{border:1px solid #d8b4b1;background:#fff;border-radius:5px;padding:4px 7px;font-size:11px;cursor:pointer}.portal-error-list{overflow:auto;padding:5px 9px}.portal-error-item{padding:7px 2px;border-bottom:1px solid #edf0f2}.portal-error-item:last-child{border:0}.portal-error-item>b{color:#a22b27}.portal-error-item time{float:right;color:#788896;font-size:10px}.portal-error-item p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}.portal-error-item small{color:#607482;overflow-wrap:anywhere}@media(max-width:600px){#portalErrorPanel{right:7px;bottom:7px;width:calc(100vw - 14px);max-height:42vh}}';
+document.head.appendChild(portalErrorStyle);
 function showToast(title,message,tone="success"){
  let host=document.getElementById("toastHost");
  if(!host){host=document.createElement("div");host.id="toastHost";host.className="toast-host";document.body.appendChild(host);}
@@ -617,12 +656,12 @@ async function finishRecordSave(records,bucket,sheetBucket=null){
  const sheetResult=sheetBucket?results[1]:null;
  if(cloudResult?.status==="fulfilled"&&(!sheetBucket||sheetResult?.status==="fulfilled"))saved.forEach(record=>pendingRecords.delete(record.id));
  if(cloudResult?.status==="rejected"){
-  console.error("Record cloud save failed:",cloudResult.reason);
-  showToast("Cloud Sync Failed","Record local register mein hai. Firebase sync verify nahi hua.","warning");
+  showPortalError("Firebase save failed",cloudResult.reason,"Register: "+bucket+" | Record(s): "+saved.map(r=>r.id).join(", "));
+  showToast("Cloud Sync Failed",cloudResult.reason?.message||"Firebase sync verify nahi hua. Details app error panel mein hain.","warning");
  }
  if(sheetResult?.status==="rejected"){
-  console.warn("Record Sheet sync failed:",sheetResult.reason);
-  showToast("Google Sheet Update Failed","Record app mein rakha hai; Sheet update verify nahi hua. Retry se pehle Apps Script check karein.","warning");
+  showPortalError("Google Sheet save failed",sheetResult.reason,"Sheet bucket: "+sheetBucket+" | Record(s): "+saved.map(r=>r.id).join(", "));
+  showToast("Google Sheet Update Failed",sheetResult.reason?.message||"Sheet update verify nahi hua. Details app error panel mein hain.","warning");
  }
  if(cloudResult?.status==="fulfilled"&&(!sheetBucket||sheetResult?.status==="fulfilled")){
   showToast("Data Saved & Verified",sheetBucket?"Firebase aur Google Sheet dono mein record verify ho gaya.":"Firebase mein record verify ho gaya.");
