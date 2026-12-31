@@ -192,7 +192,7 @@ async function loadCompanyNameOptions(){
   companyNameOptions=unique(result.names);itemNameOptions=unique(result.itemNames);warehouseNameOptions=unique(result.warehouseNames);
   ensureMasterDatalists();refreshMasterFilterOptions();
   if(result.missingHeaders?.length)showToast("Master Sheet Headings Missing",result.missingHeaders.join(", ")+" heading check karein.","warning");
- }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded","Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
+ }catch(error){console.warn("Company Name master suggestions unavailable:",error);if(typeof showToast==="function")showToast("Master List Not Loaded",error?.message||"Apps Script deploy aur Company Name tab ke headings check karein.","warning");}
 }
 
 async function loadKittingKitNameOptions(){
@@ -266,6 +266,7 @@ async function syncSheetRecord(record,bucket="inward",action="upsert",verify=tru
     if(!response.ok)continue;
     const result=await response.json();
     if(result.success&&result.verified===expected)return true;
+     if(result.success===false&&result.error)lastError=new Error("Apps Script: "+result.error);
    }catch(error){lastError=error;}
   }
  }
@@ -1449,7 +1450,7 @@ document.addEventListener("click",e=>{
  const returnSync=e.target.closest("[data-return-sync]");if(returnSync){returnSync.disabled=true;returnSync.textContent="Syncing…";reconcileReturnMaterialsWithSheet().finally(()=>{if(returnSync.isConnected){returnSync.disabled=false;returnSync.textContent="↻ Sync Sheet";}});return;}
  const addStructure=e.target.closest("#addStructureGroup");if(addStructure){const list=$("#structureGroupList");list.insertAdjacentHTML("beforeend",renderStructureGroupCard(list.querySelectorAll(".structure-group-card").length,{}));return;}
  const removeStructure=e.target.closest("[data-remove-structure-group]");if(removeStructure){removeStructure.closest(".structure-group-card")?.remove();[...$("#structureGroupList").querySelectorAll(".structure-group-card")].forEach((card,i)=>{card.dataset.structureGroup=i;card.querySelector(".return-module-title b").textContent="Item Group "+(i+1);card.querySelectorAll("[name]").forEach(el=>el.name=el.name.replace(/ \d+$/," "+i));card.querySelector("[data-remove-structure-group]")?.setAttribute("data-remove-structure-group",i);});return;}
- const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));const scroller=$("#dialogFields");if(scroller)scroller.scrollTo({top:0,behavior:"smooth"});return;}
+ const addMaterial=e.target.closest("#addInwardMaterial");if(addMaterial){const host=$("#inwardMaterials");const index=host.querySelectorAll(".inward-material-card").length;host.insertAdjacentHTML("beforeend",renderInwardItem(index));const card=host.lastElementChild;card?.scrollIntoView({behavior:"smooth",block:"start"});const firstField=card?.querySelector("input,select,textarea");if(firstField)setTimeout(()=>firstField.focus({preventScroll:true}),250);return;}
  const removeMaterial=e.target.closest("[data-remove-material]");if(removeMaterial){removeMaterial.closest(".inward-material-card")?.remove();return;}
 
  const damageTab=e.target.closest("[data-damage-tab]");if(damageTab){currentDamageTab=damageTab.dataset.damageTab;render();return;}
