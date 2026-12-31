@@ -20,6 +20,7 @@ signInButton?.addEventListener("click", async () => {
     authMessage.textContent = "Sign-in successful.";
   } catch (error) {
     console.error("Google sign-in failed:", error);
+    showPortalError("Google sign-in failed",error,"Firebase Authentication");
     authMessage.textContent = error.code === "auth/unauthorized-domain"
       ? "This website domain is not authorized in Firebase Authentication."
       : (error.message || "Sign-in failed. Please try again.");
@@ -447,7 +448,7 @@ async function reconcileReturnMaterialsWithSheet(skipInward=false){
     if(!result.records||!Array.isArray(result.records[bucket])){console.warn("Google Sheet bucket skipped because the response is incomplete:",bucket);pairs.push([bucket,null]);continue;}
     const bucketResult={success:true,records:result.records[bucket],initialized:result.initialized?.[bucket]===true};
     try{pairs.push([bucket,await reconcileSheetRowsWithPortal(bucket,bucketResult)]);}
-    catch(error){console.warn("Google Sheet bucket sync failed:",bucket,error);pairs.push([bucket,null]);}
+    catch(error){showPortalError("Google Sheet bucket sync failed",error,bucket);pairs.push([bucket,null]);}
    }
    return Object.fromEntries(pairs);
   })();
@@ -554,9 +555,9 @@ async function initializeCloud(user){
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
     if(document.querySelector(".app-shell")?.classList.contains("authenticated")&&changedBuckets.length)refreshVisibleRegistersForBuckets(changedBuckets);
-  }, error => console.error("Firestore live sync error:", error));
+  }, error => {showPortalError("Firebase live sync failed",error,"Firestore listener");});
   if(stateLoadError&&!stateLoadWarningShown){stateLoadWarningShown=true;showToast(stateBackupCreated?"Local Data Recovery Copy Created":"Local Data Needs Attention",stateBackupCreated?"Saved local data could not be read. A recovery copy was preserved; do not clear browser data.":"Saved local data could not be read and browser storage did not allow a backup. Do not clear browser data.", "warning");}
-  reconcileReturnMaterialsWithSheet(true).catch(error=>console.warn("Initial other-register Sheet sync will retry automatically:",error));
+  reconcileReturnMaterialsWithSheet(true).catch(error=>showPortalError("Initial Sheet sync failed",error,"Other Google Sheet registers; automatic retry remains enabled"));
   runPriorityInwardSync();
   startSheetAutoSync();
   await loadCompanyNameOptions();
@@ -814,10 +815,10 @@ async function importBatchExpiryExcel(file){
  updated++;changedRecords.push({bucket:source==="INWARD"?"inward":"batches",record});log("UPDATED",source==="INWARD"?"inward":"batches",id,"Batch & Expiry Excel import");}
  if(!updated){alert("Koi matching record update nahi hua. Source Type aur Source Record ID check karein.");return;}
  save();
- if(cloudUser&&cloudReady)Promise.all(changedRecords.map(({bucket,record})=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}))).catch(error=>{console.error("Batch import Firebase sync failed:",error);showToast("Cloud Sync Failed","Updated data local app mein saved hai; Firebase sync retry karein.","warning");});
- changedRecords.filter(item=>item.bucket==="inward").forEach(({record})=>syncSheetRecord(record,"inward","upsert",false).catch(error=>console.warn("Batch import Sheet sync failed:",error)));
+ if(cloudUser&&cloudReady)Promise.all(changedRecords.map(({bucket,record})=>setDoc(doc(userRecordsRef(),record.id),{bucket,record}))).catch(error=>{showPortalError("Batch import Firebase sync failed",error,"Imported records remain local; cloud retry required");showToast("Cloud Sync Failed","Updated data local app mein saved hai; Firebase sync retry karein.","warning");});
+ changedRecords.filter(item=>item.bucket==="inward").forEach(({record})=>syncSheetRecord(record,"inward","upsert",false).catch(error=>showPortalError("Batch import Sheet sync failed",error,"Inward records imported from Excel")));
  render();alert(updated+" record(s) updated. "+skipped+" row(s) skipped.");
- }catch(error){console.error("Batch Excel import failed:",error);alert("Excel import nahi ho paya: "+(error?.message||String(error)));}
+ }catch(error){showPortalError("Batch Excel import failed",error,"Batch / register import");alert("Excel import nahi ho paya: "+(error?.message||String(error)));}
 }
 function tableFor(kind,rows){
  if(!rows.length)return `<div class="empty">No records added yet. Use “Add record” to get started.</div>`;
@@ -1365,7 +1366,7 @@ function exportRegisterExcel(kind){
   const wb=window.XLSX.utils.book_new();window.XLSX.utils.book_append_sheet(wb,ws,(pageNames[kind]||kind).slice(0,31));
   window.XLSX.writeFile(wb,"QC_"+kind+"_Filtered_"+todayISO()+".xlsx");
  }catch(error){
-  console.error("Filtered export failed:",error);
+  showPortalError("Filtered export failed",error,"Excel export of current filtered rows");
   alert("Export nahi ho paya. Error: "+(error?.message||String(error)));
  }
 }
