@@ -1376,7 +1376,7 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
   showToast("Moved to Recently Deleted","Original record removed from Firebase and Google Sheet. Full original data is saved for Restore.");
  }catch(error){
   console.error("Delete cleanup is incomplete; recovery copy remains safe:",error);
-  showToast("Delete needs retry","The recovery copy is محفوظ in Recently Deleted, but Firebase/Google Sheet cleanup was not fully verified: "+(error?.message||error),"warning");
+  showToast("Delete needs retry","The recovery copy is saved in Recently Deleted, but Firebase/Google Sheet cleanup was not fully verified: "+(error?.message||error),"warning");
  }
 }
 async function clearRecentlyDeletedRecords(){
