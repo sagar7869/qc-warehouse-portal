@@ -485,7 +485,7 @@ async function initializeCloud(user){
     }
     const tombstoneMap=new Map([...(latest.deletedRecords||[]),...(state.deletedRecords||[])].filter(item=>!(state.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
-    for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+    for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
     const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
     state = latest;
     localStorage.setItem(storeKey, JSON.stringify(state));
