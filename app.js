@@ -453,8 +453,21 @@ async function initializeCloud(user){
   }
   await Promise.all(uploads);
   const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
+  const allTombstones=[...tombstoneMap.values()];
+  // Historical auto-generated tombstones were created by the old unsafe Sheet-missing
+  // rule. Recover their full record payloads instead of hiding or deleting the data.
+  for(const item of allTombstones.filter(entry=>entry.source!=="Portal"&&entry.record&&entry.bucket&&cloudBuckets.includes(entry.bucket))){
+   const originalId=String(item.originalId||item.record.id||"");
+   if(originalId&&!merged[item.bucket].some(record=>String(record.id)===originalId)){
+    const restored={...item.record,id:originalId,updatedAt:new Date().toISOString()};
+    merged[item.bucket].unshift(restored);
+    uploads.push(setDoc(doc(userRecordsRef(),originalId),{bucket:item.bucket,record:restored}));
+   }
+   tombstoneMap.delete(item.id);
+   uploads.push(deleteDoc(doc(userRecordsRef(),item.id)));
+  }
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
-  for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket).map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+  for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
   state = merged;
   localStorage.setItem(storeKey, JSON.stringify(state));
   cloudReady = true;
