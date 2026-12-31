@@ -676,15 +676,16 @@ function recentlyDeletedPanel(){
   const company=inward?(record["Company"]||"—"):(record["Company / Make"]||record["Vendor Name"]||"—");
   const groupId=inward?(record.invoiceGroupId||"—"):"—";
   const lastUpdated=record.updatedAt||record["Last Updated"]||"—";
-  const restoreAction=record&&Object.keys(record).length?'<button class="secondary small" data-restore-deleted="'+escapeHTML(item.id)+'">Restore</button>':'<span class="muted">Permanently deleted</span>';
+  const restoreAction=record&&Object.keys(record).length?'<button class="secondary small" data-restore-deleted="'+escapeHTML(item.id)+'">Restore</button>':'<span class="muted">Restore unavailable</span>';
+  const clearAction='<button type="button" class="danger small" data-clear-deleted="'+escapeHTML(item.id)+'">Clear</button>';
   const detailRows=Object.entries(record).map(([key,value])=>{
    const shown=value&&typeof value==="object"?JSON.stringify(value):String(value??"");
    return '<tr><th>'+escapeHTML(key)+'</th><td>'+escapeHTML(shown).replace(/\r?\n/g,"<br>")+'</td></tr>';
   }).join("");
   const fullLog=detailRows?'<details class="recent-delete-details"><summary>Full form log</summary><div class="table-wrap"><table><tbody>'+detailRows+'</tbody></table></div></details>':'<span class="muted">No saved form data</span>';
-  return '<tr><td>'+escapeHTML(inward?record.id||item.originalId:material)+'</td><td>'+escapeHTML(groupId)+'</td><td>'+escapeHTML(formatDateDisplay(inwardDate,true))+'</td><td>'+escapeHTML(invoiceNumber)+'</td><td>'+escapeHTML(material)+'</td><td>'+escapeHTML(company)+'</td><td>'+escapeHTML(formatDateDisplay(lastUpdated,true))+'</td><td>'+escapeHTML(formatDateDisplay(item.deletedAt,true))+'</td><td>'+restoreAction+'</td></tr><tr class="recent-delete-detail-row"><td colspan="9">'+fullLog+'</td></tr>';
+  return '<tr><td>'+escapeHTML(inward?record.id||item.originalId:material)+'</td><td>'+escapeHTML(groupId)+'</td><td>'+escapeHTML(formatDateDisplay(inwardDate,true))+'</td><td>'+escapeHTML(invoiceNumber)+'</td><td>'+escapeHTML(material)+'</td><td>'+escapeHTML(company)+'</td><td>'+escapeHTML(formatDateDisplay(lastUpdated,true))+'</td><td>'+escapeHTML(formatDateDisplay(item.deletedAt,true))+'</td><td><div class="toolbar">'+restoreAction+clearAction+'</div></td></tr><tr class="recent-delete-detail-row"><td colspan="9">'+fullLog+'</td></tr>';
  }).join("");
- return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Complete original form data is retained here, including Invoice Group ID and QC history. Restore brings back the same record ID and saved values. Use Full form log to inspect every saved field.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Record ID</th><th>Invoice Group ID</th><th>Inward Date</th><th>Invoice Number</th><th>Material Name</th><th>Company</th><th>Last Updated</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Complete original form data is retained here, including Invoice Group ID and QC history. Restore brings back the same record ID and saved values. Use Clear on one row to permanently clear only that record, or Clear list to clear all.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Record ID</th><th>Invoice Group ID</th><th>Inward Date</th><th>Invoice Number</th><th>Material Name</th><th>Company</th><th>Last Updated</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
 function dashboard(){
  const t=totals();
@@ -1389,6 +1390,31 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
   showToast("Delete needs retry","The recovery copy is saved in Recently Deleted, but Firebase/Google Sheet cleanup was not fully verified: "+(error?.message||error),"warning");
  }
 }
+async function clearRecentlyDeletedRecord(deletedId){
+ const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);
+ if(!entry||entry.purged||!entry.bucket||!entry.originalId)return;
+ if(isProtectedBaselineRecord(entry.bucket,entry.originalId)){showToast("Protected record","This confirmed baseline record cannot be cleared.","warning");return;}
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Sign in and wait for cloud sync before clearing. No record was changed.","warning");return;}
+ if(!confirm("Record "+entry.originalId+" ko Recently Deleted se permanently clear karna hai? Iska original Google Sheet row aur Firebase record delete hoga. Restore ke liye saved form data available nahi rahega."))return;
+ const button=$('[data-clear-deleted="'+CSS.escape(deletedId)+'"]');
+ if(button){button.disabled=true;button.textContent="Clearing…";}
+ try{
+  const originalId=String(entry.originalId||entry.record?.id||"").trim();
+  if(!originalId)throw new Error("Original Record ID is missing.");
+  await deleteDoc(doc(userRecordsRef(),originalId));
+  if(SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))await syncSheetRecord({id:originalId},entry.bucket,"delete",true);
+  const marker={...entry,source:"Portal",record:null,purged:true,purgedAt:new Date().toISOString()};
+  await setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:marker});
+  state.deletedRecords=(state.deletedRecords||[]).map(item=>item.id===entry.id?marker:item);
+  localStorage.setItem(storeKey,JSON.stringify(state));
+  render();
+  showToast("Record permanently cleared",originalId+" removed from Firebase and Google Sheet; remaining Recently Deleted records were not changed.");
+ }catch(error){
+  console.error("Individual permanent clear incomplete; backup retained:",error);
+  if(button?.isConnected){button.disabled=false;button.textContent="Clear";}
+  showToast("Clear needs retry","Record backup is retained because Firebase/Google Sheet deletion was not fully verified: "+(error?.message||error),"warning");
+ }
+}
 async function clearRecentlyDeletedRecords(){
  const entries=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged&&!isProtectedBaselineRecord(item.bucket,item.originalId));
  if(!entries.length)return;
@@ -1490,6 +1516,7 @@ document.addEventListener("change",e=>{
  }
 });
 document.addEventListener("click",e=>{
+ const clearOneDeleted=e.target.closest("[data-clear-deleted]");if(clearOneDeleted){clearRecentlyDeletedRecord(clearOneDeleted.dataset.clearDeleted);return;}
  const clearDeleted=e.target.closest("[data-clear-recently-deleted]");if(clearDeleted){clearRecentlyDeletedRecords();return;}
  const restoreDeleted=e.target.closest("[data-restore-deleted]");if(restoreDeleted){restoreDeletedRecord(restoreDeleted.dataset.restoreDeleted);return;}
  const bulkDelete=e.target.closest("[data-delete-selected]");if(bulkDelete){deleteSelectedRecords();return;}
