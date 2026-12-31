@@ -247,22 +247,26 @@ function sheetRecord(record,bucket="inward"){
   "Record ID":record.id
  };
 }
-function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
- if(!record?.id)return Promise.resolve(false);
+async function syncSheetRecord(record,bucket="inward",action="upsert",verify=true){
+ if(!record?.id)return false;
  const payload=action==="delete"?{action:"delete",id:record.id,bucket}:{action:"upsert",bucket,record:sheetRecord(record,bucket)};
- return sheetApiPost(payload)
-  .then(async()=>{
-   if(!verify)return true;
-   const expected=action!=="delete";
-   for(let attempt=0;attempt<7;attempt++){
-    if(attempt)await new Promise(resolve=>setTimeout(resolve,500));
+ if(!verify){await sheetApiPost(payload);return true;}
+ const expected=action!=="delete";
+ let lastError=null;
+ for(let round=0;round<3;round++){
+  try{await sheetApiPost(payload);}catch(error){lastError=error;console.warn("Google Sheet POST attempt failed:",round+1,error);}
+  for(let check=0;check<4;check++){
+   if(check||round)await new Promise(resolve=>setTimeout(resolve,Math.min(400*Math.pow(2,round+check),4000)));
+   try{
     const response=await sheetApiGet({action:"verify",bucket,id:record.id,t:Date.now()});
     if(!response.ok)continue;
     const result=await response.json();
     if(result.success&&result.verified===expected)return true;
-   }
-   throw new Error(action==="delete"?"Delete sheet par verify nahi hua.":"Record sheet par verify nahi hua.");
-  }).catch(error=>{console.error("Google Sheet sync failed:",record.id,bucket,action,error);throw error;});
+   }catch(error){lastError=error;}
+  }
+ }
+ const message=action==="delete"?"Delete sheet par verify nahi hua.":"Record sheet par verify nahi hua.";
+ throw new Error(message+(lastError?" "+(lastError.message||String(lastError)):""));
 }
 async function confirmSheetBucketInitialized(bucket){
  await sheetApiPost({action:"initialize",bucket,clientMergeComplete:true});
