@@ -1286,6 +1286,7 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
 async function clearRecentlyDeletedRecords(){
  const entries=[...(state.deletedRecords||[])];
  if(!entries.length)return;
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Sign in and wait for cloud sync before clearing deleted entries.","warning");return;}
  if(!confirm("Recently Deleted ke "+entries.length+" record(s) permanently clear karne hain? Ye sirf deleted copies remove karega; active inward/register data ko touch nahi karega. Iske baad restore nahi kar paoge."))return;
  const button=$("[data-clear-recently-deleted]");if(button){button.disabled=true;button.textContent="Clearing…";}
  const cloudDeletes=[];
