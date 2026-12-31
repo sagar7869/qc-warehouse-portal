@@ -468,6 +468,7 @@ async function initializeCloud(user){
   }
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
   for(const bucket of cloudBuckets){if(bucket==="deletedRecords")continue;const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));}
+  await Promise.all(uploads);
   state = merged;
   localStorage.setItem(storeKey, JSON.stringify(state));
   cloudReady = true;
