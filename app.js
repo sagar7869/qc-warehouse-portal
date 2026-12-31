@@ -332,23 +332,9 @@ async function reconcileSheetRowsWithPortal(bucket,result){
  const initialized=result.initialized===true;
  const idHeader=RETURN_SHEET_ID_HEADERS[bucket];
  const getId=r=>String((idHeader&&r[idHeader])||r.id||r["Return Code"]||r["Damage ID"]||"").trim();
- // Only an explicit user action may suppress a record. Old auto-generated/legacy
- // tombstones are treated as recoverable data, never as deletion instructions.
- const deletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket);
- const recoverable=deletedEntries.filter(item=>item.source!=="Portal"&&item.record&&!item.recoveredAt);
- for(const item of recoverable){
-  const restoredId=String(item.originalId||item.record.id||"");
-  if(restoredId&&!((state[bucket]||[]).some(record=>getId(record)===restoredId))){
-   const restored={...item.record,id:restoredId,updatedAt:new Date().toISOString()};
-   state[bucket].unshift(restored);
-   if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),restoredId),{bucket,record:restored}).catch(error=>console.warn("Recoverable legacy record cloud restore pending:",restoredId,error));
-   await syncSheetRecord(restored,bucket,"upsert",true).catch(error=>console.warn("Recoverable legacy record Sheet restore pending:",restoredId,error));
-  }
-  item.recoveredAt=new Date().toISOString();
-  item.source="Recovered";
-  if(cloudUser&&cloudReady)await setDoc(doc(userRecordsRef(),item.id),{bucket:"deletedRecords",record:item}).catch(error=>console.warn("Recovered legacy tombstone metadata save pending:",item.id,error));
- }
- const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.source==="Portal");
+ // Deleted/recovered tombstones suppress their original IDs. They are never
+ // automatically restored; only the explicit Restore button can recreate them.
+ const activeDeletedEntries=(state.deletedRecords||[]).filter(item=>item.bucket===bucket&&item.originalId);
  const deletedIds=new Set(activeDeletedEntries.map(item=>String(item.originalId||item.record?.id||"")));
  const cloudRows=(state[bucket]||[]).filter(record=>!deletedIds.has(getId(record)));
  const cloudById=new Map(cloudRows.map(r=>[getId(r),r]).filter(([id])=>id));
@@ -508,24 +494,11 @@ async function initializeCloud(user){
   }
   const tombstoneMap=new Map([...(merged.deletedRecords||[]),...(localState.deletedRecords||[])].filter(item=>!(localState.restoredDeletedIds||[]).includes(item.id)).map(item=>[item.id,item]));
   const allTombstones=[...tombstoneMap.values()];
-  // Old non-Portal tombstones may have been created by an unsafe missing-row rule.
-  // Recover their record payloads, retain the tombstone as an audit copy, and never
-  // delete either the active record or the tombstone automatically.
-  for(const item of allTombstones.filter(entry=>entry.source!=="Portal"&&!entry.recoveredAt&&entry.record&&entry.bucket&&cloudBuckets.includes(entry.bucket))){
-    const originalId=String(item.originalId||item.record.id||"");
-    if(originalId&&!merged[item.bucket].some(record=>String(record.id)===originalId)){
-      const restored={...item.record,id:originalId,updatedAt:item.record.updatedAt||item.deletedAt||new Date().toISOString()};
-      merged[item.bucket]=mergeRecordsByNewest(merged[item.bucket],[restored]);
-      uploads.push(setDoc(doc(userRecordsRef(),originalId),{bucket:item.bucket,record:restored}));
-    }
-    item.recoveredAt=new Date().toISOString();
-    item.source="Recovered";
-    uploads.push(setDoc(doc(userRecordsRef(),item.id),{bucket:"deletedRecords",record:item}));
-  }
+  // Legacy Recently Deleted records remain deleted until the user explicitly restores them.
   merged.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
   for(const bucket of cloudBuckets){
     if(bucket==="deletedRecords")continue;
-    const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));
+    const ids=new Set(merged.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId).map(item=>String(item.originalId)));
     merged[bucket]=(merged[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
   }
   await Promise.all(uploads);
@@ -548,7 +521,7 @@ async function initializeCloud(user){
     latest.deletedRecords=[...tombstoneMap.values()].sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
     for(const bucket of cloudBuckets){
       if(bucket==="deletedRecords")continue;
-      const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.source==="Portal").map(item=>String(item.originalId||item.record?.id||"")));
+      const ids=new Set(latest.deletedRecords.filter(item=>item.bucket===bucket&&item.originalId).map(item=>String(item.originalId)));
       latest[bucket]=(latest[bucket]||[]).filter(record=>!ids.has(String(record.id||"")));
     }
     const changedBuckets=cloudBuckets.filter(bucket=>JSON.stringify(state[bucket]||[])!==JSON.stringify(latest[bucket]||[]));
@@ -690,13 +663,14 @@ function expiryLabel(days){
  return `Expires in ${days} day(s)`;
 }
 function recentlyDeletedPanel(){
- const items=(state.deletedRecords||[]).filter(item=>item.source==="Portal").slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
+ const items=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged).slice().sort((a,b)=>Date.parse(b.deletedAt||0)-Date.parse(a.deletedAt||0));
  const rows=items.map(item=>{
   const record=item.record||{};
   const inwardDate=item.bucket==="inward"?(record["Inward Date"]||record["Date"]||"—"):"—";
-  return "<tr><td>"+escapeHTML(record["Material Name"]||record["Return Code"]||record["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(inwardDate,true))+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td><button class=\"secondary small\" data-restore-deleted=\""+escapeHTML(item.id)+"\">Restore</button></td></tr>";
+  const restoreAction=record&&Object.keys(record).length?'<button class="secondary small" data-restore-deleted="'+escapeHTML(item.id)+'">Restore</button>':'<span class="muted">Permanently deleted</span>';
+  return "<tr><td>"+escapeHTML(record["Material Name"]||record["Return Code"]||record["Damage ID"]||item.originalId||"Record")+"</td><td>"+escapeHTML(pageNames[item.bucket]||item.bucket)+"</td><td>"+escapeHTML(formatDateDisplay(inwardDate,true))+"</td><td>"+escapeHTML(formatDateDisplay(item.deletedAt,true))+"</td><td>"+restoreAction+"</td></tr>";
  }).join("");
- return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Entries stay here until restored or cleared. Clearing this list permanently removes only the deleted-record copies; it does not delete active register rows.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Inward Date</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
+ return '<div class="panel"><div class="panel-head"><h3>Recently Deleted</h3><div class="toolbar"><span class="tag">'+items.length+' saved</span>'+(items.length?'<button type="button" class="secondary small" data-clear-recently-deleted>Clear list</button>':"")+'</div></div><div class="muted" style="margin:-5px 0 12px">Restore is manual. Clear permanently deletes each listed original from its register and keeps a hidden sync marker so deleted rows cannot return.</div>'+(items.length?'<div class="table-wrap"><table><thead><tr><th>Material / Record</th><th>Register</th><th>Inward Date</th><th>Deleted At</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">No recently deleted entries.</div>')+'</div>';
 }
 function dashboard(){
  const t=totals();
@@ -1399,27 +1373,34 @@ async function moveSingleRecordToRecentlyDeleted(bucket,id){
  }else showToast("Moved to Recently Deleted","Recovery copy was saved before the confirmed delete.");
 }
 async function clearRecentlyDeletedRecords(){
- const entries=[...(state.deletedRecords||[])];
+ const entries=(state.deletedRecords||[]).filter(item=>item.bucket&&item.originalId&&!item.purged);
  if(!entries.length)return;
- if(!cloudUser||!cloudReady){showToast("Cloud not ready","Sign in and wait for cloud sync before clearing deleted entries.","warning");return;}
- if(!confirm("Recently Deleted ke "+entries.length+" record(s) permanently clear karne hain? Ye sirf deleted copies remove karega; active inward/register data ko touch nahi karega. Iske baad restore nahi kar paoge."))return;
- const button=$("[data-clear-recently-deleted]");if(button){button.disabled=true;button.textContent="Clearing…";}
- const cloudDeletes=[];
- if(cloudUser&&cloudReady){
-  for(const entry of entries)cloudDeletes.push(deleteDoc(doc(userRecordsRef(),entry.id)));
+ if(!cloudUser||!cloudReady){showToast("Cloud not ready","Sign in and wait for cloud sync before clearing. No record was changed.","warning");return;}
+ if(!confirm(entries.length+" deleted/recovered record(s) permanently delete karne hain? Inke original rows Google Sheet aur Firebase se delete honge. Active records jinka deletion marker nahi hai, unhe touch nahi kiya jayega. Restore ke liye data available nahi rahega."))return;
+ const button=$("[data-clear-recently-deleted]");if(button){button.disabled=true;button.textContent="Verifying deletes…";}
+ const completed=[],failures=[];
+ for(const entry of entries){
+  const originalId=String(entry.originalId||entry.record?.id||"").trim();
+  try{
+   if(!originalId||!entry.bucket)throw new Error("Original Record ID or register bucket is missing.");
+   await deleteDoc(doc(userRecordsRef(),originalId));
+   if(SHEET_TWO_WAY_BUCKETS.includes(entry.bucket))await syncSheetRecord({id:originalId},entry.bucket,"delete",true);
+   const marker={...entry,source:"Portal",record:null,purged:true,purgedAt:new Date().toISOString()};
+   await setDoc(doc(userRecordsRef(),entry.id),{bucket:"deletedRecords",record:marker});
+   completed.push(marker);
+  }catch(error){failures.push({entry,error});console.error("Permanent delete could not be fully verified:",entry.bucket,originalId,error);}
  }
- const results=await Promise.allSettled(cloudDeletes);
- const failed=results.filter(result=>result.status==="rejected");
- if(failed.length){
-  console.error("Recently Deleted clear failed:",failed);
-  if(button?.isConnected){button.disabled=false;button.textContent="Clear list";}
-  showToast("Clear not completed","Cloud copies could not all be removed. Recently Deleted list was kept safe.","warning");
-  return;
+ if(completed.length){
+  const completedMap=new Map(completed.map(item=>[item.id,item]));
+  state.deletedRecords=(state.deletedRecords||[]).map(item=>completedMap.get(item.id)||item);
+  localStorage.setItem(storeKey,JSON.stringify(state));
  }
- state.deletedRecords=[];
- localStorage.setItem(storeKey,JSON.stringify(state));
+ if(button?.isConnected){button.disabled=false;button.textContent="Clear list";}
  render();
- showToast("Recently Deleted cleared",entries.length+" deleted-record copies permanently removed. Active records and Sheet rows were not changed.");
+ if(failures.length){
+  const details=failures.map(({entry,error})=>(entry.originalId||entry.id)+": "+(error?.message||String(error))).join("; ");
+  showToast("Some deletes need retry",completed.length+" permanently deleted; "+failures.length+" retained because deletion was not fully verified. "+details,"warning");
+ }else showToast("Recently Deleted cleared",completed.length+" original record(s) deleted and Sheet absence verified. Hidden sync markers prevent old rows from returning.");
 }
 async function restoreDeletedRecord(deletedId){
  const entry=(state.deletedRecords||[]).find(item=>item.id===deletedId);if(!entry?.record||!entry.bucket)return;
